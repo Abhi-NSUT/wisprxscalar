@@ -11,12 +11,23 @@ from typing import Callable
 
 from app import db, events, nlu_rules, prompts, triage
 from app.nlu_rules import OPTIONAL, REQUIRED
-from app.textnorm import normalize, numbers_to_digits
+from app.textnorm import digit_runs, normalize, numbers_to_digits
 
 ORDER = ["name", "complaint", "duration_days", "age", "gender", "phone", "location"]
 LOW_CONF = 0.5
 CHECK_CONF = {"name", "age", "phone", "location"}
 MAX_TRIES = 2  # after this many failed answers a slot is skipped and flagged for staff
+MAX_CONTINUES = 2  # how many times in a row we keep listening after an unfinished sentence
+
+# Words a sentence doesn't end on: if the transcript stops here, the patient was still talking.
+# ("se"/"से" is NOT here: "3 din se" is a complete answer.)
+CONNECTORS = {
+    "aur", "और", "ani", "आणि", "and", "or", "ya", "या", "kintu", "lekin", "लेकिन", "par", "पर",
+    "but", "phir", "फिर", "to", "तो", "ki", "की", "ke", "के", "ka", "का", "mera", "meri", "mere",
+    "मेरा", "मेरी", "मेरे", "माझं", "माझे", "माझा", "माझी", "my", "naam", "नाम", "नाव", "name",
+    "is", "umar", "उम्र", "वय", "age", "matlab", "मतलब", "jaise", "जैसे", "mujhe", "मुझे", "मला",
+    "the", "a", "with", "बहुत", "bahut",
+}
 
 # Optional LLM extractor hook: (text, session, expected_slot) -> dict | None (see nlu_llm.py)
 LlmExtractor = Callable[[str, dict, str | None], dict | None]
@@ -35,6 +46,21 @@ def new_session(language: str | None) -> dict:
     session["transcript"].append({"role": "kiosk", "text": greet})
     db.save_session(session)
     return session
+
+
+def sounds_unfinished(text: str, expected: str | None) -> bool:
+    toks = normalize(text).split()
+    if not toks:
+        return False
+    if toks[-1] in CONNECTORS:
+        return True
+    if expected == "phone":  # numbers read slowly with pauses: wait for all 10 digits
+        if nlu_rules.extract(text, "phone").intent == "skip":
+            return False
+        runs = digit_runs(numbers_to_digits(text, numeric_context=True))
+        longest = max((len(r) for r in runs), default=0)
+        return 3 <= longest < 10
+    return False
 
 
 def _low_conf_slots(updates: dict, words: list[dict]) -> set[str]:
@@ -116,8 +142,24 @@ def turn(session: dict, text: str, words: list[dict] | None = None,
     if state in ("DONE", "EMERGENCY"):
         return _respond(session, session.get("prompt", ""))
 
+    partial = session.pop("partial", None)
+    if partial:  # the patient paused mid-sentence last time; this is the rest of it
+        text = f"{partial} {text}".strip()
+
     if not text:
         return _say(session, prompts.t(lang, "didnt_hear") + " " + session.get("prompt", ""))
+
+    # Paused mid-sentence ("मेरा नाम…", "…और", half a phone number)? Keep listening instead of
+    # moving on. Never for an emergency, and at most twice in a row.
+    if (session.get("continued", 0) < MAX_CONTINUES and not triage.red_flags(text)
+            and sounds_unfinished(text, expected if state == "COLLECTING" else None)):
+        session["partial"] = text
+        session["continued"] = session.get("continued", 0) + 1
+        db.save_session(session)
+        payload = _respond(session, "")
+        payload["continue"] = True
+        return payload
+    session["continued"] = 0
 
     ext = nlu_rules.extract(text, expected if state == "COLLECTING" else None)
     updates = dict(ext.slots)
@@ -221,6 +263,7 @@ def _respond(session: dict, prompt: str) -> dict:
         "uncertain": session["uncertain"],
         "skipped": session["skipped"],
         "red_flags": [{"id": f, "label": triage.RED_FLAG_LABELS.get(f, f)} for f in session["red_flags"]],
+        "continue": False,
         "llm": session.get("llm", "off"),
     }
     if visit:

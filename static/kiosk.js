@@ -6,7 +6,7 @@
 
   const UI = {
     hi: {
-      listening: "बोलिए… मैं सुन रहा हूँ", thinking: "सुन रहा हूँ… समझ रहा हूँ", speaking: "",
+      listening: "बोलिए… मैं सुन रहा हूँ", go_on: "बोलते रहिए… मैं सुन रहा हूँ", thinking: "सुन रहा हूँ… समझ रहा हूँ", speaking: "",
       tap: "बोलने के लिए माइक दबाइए", model: "मॉडल तैयार हो रहा है… पहली बार में एक मिनट लग सकता है",
       mic_denied: "माइक की अनुमति दीजिए", error: "कुछ गड़बड़ हुई। माइक दबाकर फिर बोलिए।",
       replay: "फिर से सुनिए", restart: "नया मरीज़", form: "ओपीडी रजिस्ट्रेशन", your_token: "आपका टोकन",
@@ -16,7 +16,7 @@
       M: "पुरुष", F: "महिला", days: (n) => (n === 0 ? "आज से" : n === 1 ? "कल से" : `${n} दिन`),
     },
     en: {
-      listening: "Speak now… I am listening", thinking: "Listening… understanding", speaking: "",
+      listening: "Speak now… I am listening", go_on: "Go on… I am still listening", thinking: "Listening… understanding", speaking: "",
       tap: "Tap the mic to speak", model: "Speech model is loading… the first time can take a minute",
       mic_denied: "Please allow microphone access", error: "Something went wrong. Tap the mic and speak again.",
       replay: "Hear again", restart: "New patient", form: "OPD Registration", your_token: "Your token",
@@ -26,7 +26,7 @@
       M: "Male", F: "Female", days: (n) => (n === 0 ? "today" : n === 1 ? "1 day" : `${n} days`),
     },
     mr: {
-      listening: "बोला… मी ऐकतोय", thinking: "ऐकतोय… समजून घेतोय", speaking: "",
+      listening: "बोला… मी ऐकतोय", go_on: "बोलत राहा… मी ऐकतोय", thinking: "ऐकतोय… समजून घेतोय", speaking: "",
       tap: "बोलण्यासाठी माइक दाबा", model: "मॉडेल तयार होत आहे… पहिल्यांदा एक मिनिट लागू शकतो",
       mic_denied: "माइकची परवानगी द्या", error: "काहीतरी चुकलं. माइक दाबून पुन्हा बोला.",
       replay: "पुन्हा ऐका", restart: "नवीन रुग्ण", form: "ओपीडी नोंदणी", your_token: "तुमचा टोकन",
@@ -39,13 +39,30 @@
   const FIELD_ORDER = ["name", "age", "gender", "complaint", "duration_days", "phone", "location"];
   const VOICE_LANG = { hi: ["hi-IN", "hi"], en: ["en-IN", "en-GB", "en-US", "en"], mr: ["mr-IN", "mr", "hi-IN", "hi"] };
 
-  // VAD tuning
-  const SILENCE_MS = 1500, MAX_UTTERANCE_MS = 12000, NO_SPEECH_MS = 7000, MIN_SPEECH_MS = 200;
+  // Listening is tuned so a patient who pauses to think is not cut off:
+  //  - end-of-answer silence depends on the question (yes/no ends sooner; phone numbers, the
+  //    first open answer and the complaint wait longer) and grows if they have barely started;
+  //  - no short hard limit: 60 s is only a safety net, and whatever was heard is still sent;
+  //  - if the server says the sentence sounds unfinished ("…और", "मेरा नाम"), it keeps listening.
+  const MIN_SPEECH_MS = 250, NO_SPEECH_MS = 10000, MAX_UTTERANCE_MS = 60000;
+  const SILENCE_BY_SLOT = {
+    confirm: 1500, gender: 1500, age: 1800, duration_days: 1800,
+    name: 2200, location: 2200, complaint: 2500, phone: 2800, first: 2800,
+  };
+  function silenceLimit(speechMs) {
+    const r = st.resp || {};
+    const key = !r.slots || !Object.keys(r.slots).length ? "first"
+      : r.state === "CONFIRMING" ? "confirm" : (r.expected || "name");
+    let ms = SILENCE_BY_SLOT[key] || 2000;
+    if (speechMs < 1200) ms += 1000;  // "मेरा नाम…" then a pause: probably thinking, not done
+    return ms;
+  }
 
   const st = {
     session: null, lang: "hi", stream: null, ctx: null, analyser: null, recorder: null,
     listening: false, busy: false, speaking: false, prompt: "", misses: 0, timers: [], resp: null,
     demo: null,  // queue of recorded clip URLs while a demo scenario plays
+    speakId: 0,  // bumped on every new speak / interruption
   };
   const L = () => UI[st.lang] || UI.hi;
 
@@ -190,36 +207,69 @@
     return out;
   }
 
+  // Speaks `text` and resolves true once the voice has really finished, or false if it was
+  // interrupted (replay, mic tap, new patient). Callers only start listening / play the next demo
+  // clip on true. "Finished" comes from Chrome's end event or, because Chrome sometimes never
+  // fires it, from the engine reporting silence; never from a guess based on text length (the
+  // Google Hindi voice is slower than any fixed estimate, so clips started over the voice).
   async function speak(text) {
     await voicesReady;
+    if (!text || !window.speechSynthesis) return true;
+    const id = ++st.speakId;
+    speechSynthesis.cancel();
+    await sleep(60);  // let a cancelled utterance settle before queuing new ones
+    if (id !== st.speakId) return false;
+    st.speaking = true;
+    micClass("speaking");
+    const voice = pickVoice(st.lang);
+    for (const part of speechPhrases(text)) {
+      if (id !== st.speakId) return false;
+      await speakOne(part, voice);
+    }
+    await sleep(250);  // tail of the audio after the last end event
+    if (id !== st.speakId) return false;
+    st.speaking = false;
+    micClass("");
+    return true;
+  }
+
+  function speakOne(part, voice) {
     return new Promise((resolve) => {
-      if (!text || !window.speechSynthesis) return resolve();
-      speechSynthesis.cancel();
-      st.speaking = true;
-      micClass("speaking");
-      const voice = pickVoice(st.lang);
-      const parts = speechPhrases(text);
-      let i = 0;
-      const done = () => {
-        clearTimeout(guard);
-        st.speaking = false;
-        micClass("");
+      const u = new SpeechSynthesisUtterance(part);
+      if (voice) { u.voice = voice; u.lang = voice.lang; } else { u.lang = (VOICE_LANG[st.lang] || ["hi-IN"])[0]; }
+      u.rate = 0.92;
+      let finished = false;
+      const started = performance.now();
+      let quietTicks = 0;
+      const finish = () => {
+        if (finished) return;
+        finished = true;
+        clearInterval(poll);
+        clearTimeout(cap);
         resolve();
       };
-      // onend sometimes never fires in Chrome; never let that freeze the kiosk.
-      const guard = setTimeout(done, Math.max(4000, text.length * 110));
-      const next = () => {
-        if (i >= parts.length) return done();
-        const u = new SpeechSynthesisUtterance(parts[i++]);
-        if (voice) { u.voice = voice; u.lang = voice.lang; } else { u.lang = (VOICE_LANG[st.lang] || ["hi-IN"])[0]; }
-        u.rate = 0.92;
-        u.onend = next;
-        u.onerror = next;
-        speechSynthesis.speak(u);
-      };
-      next();
+      u.onend = finish;
+      u.onerror = finish;
+      const poll = setInterval(() => {
+        if (performance.now() - started < 1500) return;  // network voices take a moment to start
+        if (!speechSynthesis.speaking && !speechSynthesis.pending) {
+          if (++quietTicks >= 3) finish();
+        } else {
+          quietTicks = 0;
+        }
+      }, 200);
+      const cap = setTimeout(finish, 30000);  // last resort so the kiosk can never freeze
+      speechSynthesis.speak(u);
     });
   }
+
+  function stopSpeaking() {
+    st.speakId++;
+    if (window.speechSynthesis) speechSynthesis.cancel();
+    st.speaking = false;
+  }
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
 
   // ---------- mic in ----------
   async function ensureMic() {
@@ -255,7 +305,7 @@
     return "";
   }
 
-  async function listen() {
+  async function listen(statusText) {
     if (st.listening || st.busy || !st.session) return;
     if (!(await ensureMic())) {
       setStatus(L().mic_denied);
@@ -269,10 +319,10 @@
     st.recorder = rec;
     st.listening = true;
     micClass("listening");
-    setStatus(L().listening);
+    setStatus(statusText || L().listening);
 
     const started = performance.now();
-    let floor = 0, floorN = 0, speechMs = 0, lastVoice = 0, heardSpeech = false;
+    let floor = null, speechMs = 0, lastVoice = 0, heardSpeech = false;
     let lastTick = started;
 
     const stop = (send) => {
@@ -299,19 +349,21 @@
       lastTick = now;
       const level = rms();
       $("level-bar").style.width = Math.min(100, level * 600) + "%";
-      if (now - started < 300) {  // calibrate background noise
-        floor += level; floorN += 1;
-        return;
-      }
-      const threshold = Math.max(0.012, (floorN ? floor / floorN : 0) * 2.5);
-      if (level > threshold) {
+      // Background noise = the quietest level seen (a patient who starts talking at once must not
+      // become the "noise"), drifting up only slowly while nobody speaks.
+      if (floor === null || level < floor) floor = level;
+      const threshold = Math.min(0.04, Math.max(0.008, floor * 3));
+      if (now - started < 300) return;
+      if (level > threshold || (heardSpeech && level > threshold * 0.6)) {  // soft word endings count
         speechMs += dt;
         lastVoice = now;
         if (speechMs >= MIN_SPEECH_MS) heardSpeech = true;
+      } else {
+        floor = floor * 0.998 + level * 0.002;
       }
       const elapsed = now - started;
-      if (heardSpeech && now - lastVoice > SILENCE_MS) stop(true);
-      else if (elapsed > MAX_UTTERANCE_MS) stop(true);
+      if (heardSpeech && now - lastVoice > silenceLimit(speechMs)) stop(true);
+      else if (elapsed > MAX_UTTERANCE_MS) stop(true);  // safety net only; audio so far is kept
       else if (!heardSpeech && elapsed > NO_SPEECH_MS) stop(true);
     }, 50);
     rec.start(250);
@@ -324,8 +376,7 @@
       setStatus(L().tap);
       return;
     }
-    await speak(st.prompt);
-    listen();
+    if (await speak(st.prompt)) listen();
   }
 
   // ---------- server ----------
@@ -355,7 +406,7 @@
 
   async function startSession(lang) {
     clearTimers();
-    if (window.speechSynthesis) speechSynthesis.cancel();
+    stopSpeaking();
     st.lang = lang || "hi";
     applyI18n();
     $("start-status").textContent = "";
@@ -406,7 +457,7 @@
     }
     renderFields(data);
     st.resp = data;
-    st.prompt = data.prompt;
+    if (data.prompt) st.prompt = data.prompt;  // a "keep listening" reply has no new question
     if (data.transcript) {
       $("heard").hidden = false;
       $("heard").textContent = data.transcript;
@@ -417,9 +468,14 @@
     }
     if (data.state === "EMERGENCY") return showEmergency(data);
     if (data.state === "DONE") return showDone(data);
+    if (data.continue) {  // the patient paused mid-sentence: don't talk over them, keep listening
+      setStatus(L().go_on);
+      if (st.demo && st.demo.length) return playClip(st.demo.shift());
+      return listen(L().go_on);
+    }
     $("prompt").textContent = data.prompt;
     setStatus("");
-    await speak(data.prompt);
+    if (!(await speak(data.prompt))) return;  // interrupted: whoever interrupted decides what's next
     if ($("screen-convo").hidden) return;
     if (st.demo && st.demo.length) return playClip(st.demo.shift());
     st.demo = null;
@@ -521,8 +577,7 @@
       li.textContent = f.label;
       $("em-flags").append(li);
     }
-    await speak(data.prompt);
-    await speak(data.prompt);
+    if (await speak(data.prompt)) await speak(data.prompt);
   }
 
   function clearTimers() {
@@ -533,7 +588,7 @@
   function reset() {
     clearTimers();
     if (st.listening && st.stopListening) st.stopListening(false);
-    if (window.speechSynthesis) speechSynthesis.cancel();
+    stopSpeaking();
     Object.assign(st, { session: null, resp: null, prompt: "", misses: 0, busy: false, listening: false, demo: null });
     st.lang = "hi";
     applyI18n();
@@ -547,14 +602,15 @@
   $("mic").addEventListener("click", () => {
     if (st.busy) return;
     if (st.listening) return st.stopListening(true);  // manual stop = send now
-    if (st.speaking && window.speechSynthesis) speechSynthesis.cancel();
+    if (st.speaking) stopSpeaking();  // tap while it talks = "I'm ready, listen now"
     st.misses = 0;
     listen();
   });
   const replay = async () => {
     if (st.listening && st.stopListening) st.stopListening(false);
-    await speak(st.prompt);
-    if (!$("screen-convo").hidden) listen();
+    if (!(await speak(st.prompt)) || $("screen-convo").hidden) return;
+    if (st.demo && st.demo.length) playClip(st.demo.shift());
+    else listen();
   };
   $("replay").addEventListener("click", replay);
   $("replay-done").addEventListener("click", () => speak(st.prompt));

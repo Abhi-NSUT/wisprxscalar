@@ -56,3 +56,54 @@ def test_low_confidence_phone_is_reasked_once():
 def test_unanswered_required_slot_is_skipped_for_staff():
     session, resp = run("hi", "Ram", "bukhaar", "kal se", "hmm", "hmm")
     assert "age" in resp["skipped"]
+
+
+def test_pause_mid_sentence_keeps_listening():
+    session = dialogue.new_session("hi")
+    resp = dialogue.turn(session, "मेरा नाम")
+    assert resp["continue"] is True and resp["prompt"] == ""
+    resp = dialogue.turn(session, "रमेश है, पैंतालीस साल")
+    assert resp["continue"] is False
+    assert resp["slots"]["name"] == "रमेश" and resp["slots"]["age"] == 45
+
+
+def test_sentence_ending_in_aur_waits_for_the_rest():
+    session = dialogue.new_session("hi")
+    dialogue.turn(session, "Ramesh")
+    resp = dialogue.turn(session, "bukhaar hai aur")
+    assert resp["continue"] is True
+    resp = dialogue.turn(session, "khansi bhi")
+    assert "khansi" in resp["slots"]["complaint"]
+
+
+def test_phone_read_slowly_in_two_parts():
+    session = dialogue.new_session("hi")
+    for t in ["Mera naam Ramesh, 45 saal, 3 din se bukhaar", "aadmi"]:
+        resp = dialogue.turn(session, t)
+    assert resp["expected"] == "phone"
+    resp = dialogue.turn(session, "98765")
+    assert resp["continue"] is True
+    resp = dialogue.turn(session, "43210")
+    assert resp["slots"]["phone"] == "9876543210"
+
+
+def test_complete_answers_are_not_held_back():
+    session = dialogue.new_session("hi")
+    dialogue.turn(session, "Ramesh")
+    resp = dialogue.turn(session, "bukhaar")
+    assert resp["continue"] is False and resp["expected"] == "duration_days"
+    resp = dialogue.turn(session, "3 din se")  # ends in "se" but is a full answer
+    assert resp["continue"] is False
+
+
+def test_emergency_is_never_held_back():
+    session = dialogue.new_session("hi")
+    resp = dialogue.turn(session, "seene mein dard hai aur")
+    assert resp["state"] == "EMERGENCY"
+
+
+def test_keeps_listening_at_most_twice():
+    session = dialogue.new_session("hi")
+    assert dialogue.turn(session, "mera naam")["continue"]
+    assert dialogue.turn(session, "aur")["continue"]
+    assert not dialogue.turn(session, "aur")["continue"]
