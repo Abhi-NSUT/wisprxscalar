@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="hi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Parchi — Bolo, aur OPD parchi lo</title>
+  <link rel="stylesheet" href="/static/kiosk.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-name">Parchi</span>
+      <span class="brand-tag">Bolo, aur OPD parchi lo</span>
+    </div>
+    <div class="topbar-right">
+      <span id="hospital" class="hospital"></span>
+      <span id="mode-badge" class="badge" hidden></span>
+    </div>
+  </header>
+
+  <main class="screen" id="screen-language">
+    <h1 class="greeting">नमस्ते! अपनी भाषा चुनिए</h1>
+    <p class="sub">Choose your language · आपली भाषा निवडा</p>
+
+    <div class="lang-grid" role="group" aria-label="Language">
+      <button class="lang-btn" data-lang="hi">हिंदी</button>
+      <button class="lang-btn" data-lang="en">English</button>
+      <button class="lang-btn" data-lang="mr">मराठी</button>
+    </div>
+
+    <button class="mic-btn" id="mic" aria-label="Bolne ke liye dabaiye">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2Z"/></svg>
+    </button>
+    <p class="hint">Ya seedha bolna shuru kariye — mic dabaiye</p>
+    <p class="status" id="status" aria-live="polite"></p>
+  </main>
+
+  <script src="/static/kiosk.js"></script>
+</body>
+</html>

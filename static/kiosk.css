@@ -1,0 +1,94 @@
+:root {
+  --bg: #0f172a;
+  --panel: #1e293b;
+  --text: #f8fafc;
+  --muted: #cbd5e1;
+  --accent: #22c55e;
+  --accent-dark: #15803d;
+  --warn: #f59e0b;
+  --danger: #dc2626;
+  font-size: 20px;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--bg);
+  color: var(--text);
+  font-family: system-ui, "Noto Sans Devanagari", "Noto Sans", sans-serif;
+  line-height: 1.4;
+}
+
+.topbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.8rem 1.2rem;
+  background: var(--panel);
+}
+.brand-name { font-size: 1.6rem; font-weight: 800; color: var(--accent); }
+.brand-tag { margin-left: 0.6rem; color: var(--muted); }
+.topbar-right { display: flex; gap: 0.8rem; align-items: center; flex-wrap: wrap; }
+.hospital { color: var(--muted); }
+
+.badge {
+  padding: 0.3rem 0.7rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  background: var(--warn);
+  color: #111;
+}
+.badge.ok { background: var(--accent); }
+
+.screen {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 2rem 1rem;
+  gap: 1.2rem;
+}
+.greeting { font-size: 2.2rem; margin: 0.5rem 0 0; }
+.sub { color: var(--muted); margin: 0; font-size: 1.2rem; }
+
+.lang-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 1rem;
+  width: min(720px, 100%);
+}
+.lang-btn {
+  min-height: 96px;
+  font-size: 2rem;
+  font-weight: 700;
+  border: 3px solid var(--muted);
+  border-radius: 20px;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+.lang-btn:hover, .lang-btn:focus-visible, .lang-btn.selected {
+  border-color: var(--accent);
+  background: var(--accent-dark);
+  outline: none;
+}
+
+.mic-btn {
+  width: 200px;
+  height: 200px;
+  margin-top: 1rem;
+  border-radius: 50%;
+  border: none;
+  background: var(--accent);
+  box-shadow: 0 0 0 12px rgba(34, 197, 94, 0.25);
+  cursor: pointer;
+}
+.mic-btn svg { width: 96px; height: 96px; fill: #052e16; }
+.mic-btn:focus-visible { outline: 6px solid var(--text); }
+
+.hint { font-size: 1.3rem; color: var(--muted); margin: 0; }
+.status { font-size: 1.4rem; min-height: 2rem; margin: 0; }

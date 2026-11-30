@@ -1,0 +1,19 @@
+services:
+  parchi:
+    build: .
+    image: parchi:latest
+    ports:
+      - "8000:8000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      WHISPER_MODEL: ${WHISPER_MODEL:-small}
+    volumes:
+      - models:/models   # Whisper / alignment / VAD weights, kept across restarts
+      - data:/data       # SQLite database
+    restart: unless-stopped
+
+volumes:
+  models:
+  data:
