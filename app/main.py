@@ -10,7 +10,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from app import config, db, dialogue, events, prompts, stt, triage
+from app import config, db, dialogue, events, nlu_llm, prompts, stt, triage
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
 log = logging.getLogger("parchi")
@@ -101,7 +101,8 @@ async def turn(
         if not session.get("language") and result.text:
             session["language"] = result.language  # first utterance decides, then it's locked
         stt_info = result.as_dict()
-    response = await run_in_threadpool(dialogue.turn, session, text, words, None)
+    llm = nlu_llm.extract if config.llm_enabled() else None
+    response = await run_in_threadpool(dialogue.turn, session, text, words, llm)
     response["transcript"] = text
     response["stt"] = stt_info
     return response

@@ -95,6 +95,8 @@ def _finalize(session: dict, is_emergency: bool, llm_department: str | None = No
         dept = "Emergency"
     else:
         dept = llm_department or triage.department(slots.get("complaint") or "", slots.get("age"))
+        if slots.get("age") is not None and slots["age"] < 14 and dept in ("General Medicine", "Psychiatry"):
+            dept = "Paediatrics"
     needs_review = sorted(set(session["uncertain"]) | {s for s in session["skipped"] if s in REQUIRED})
     visit = db.create_visit(session, slots, dept, is_emergency, session["red_flags"], needs_review)
     session["visit_id"] = visit["id"]
@@ -120,7 +122,7 @@ def turn(session: dict, text: str, words: list[dict] | None = None,
     ext = nlu_rules.extract(text, expected if state == "COLLECTING" else None)
     updates = dict(ext.slots)
     llm_flags: list[str] = []
-    llm_department = None
+    llm_question = None
     if llm is not None:
         result = llm(text, session, expected if state == "COLLECTING" else None)
         if result is None:
@@ -128,12 +130,16 @@ def turn(session: dict, text: str, words: list[dict] | None = None,
         else:
             session["llm"] = "on"
             for slot, value in (result.get("slots") or {}).items():
-                if value is not None:
+                # ignore echoes of what we already know, so a read-back "haan" isn't a correction
+                if value is not None and session["slots"].get(slot) != value:
                     updates[slot] = value  # validated in nlu_llm; LLM wins on conflicts
             llm_flags = result.get("red_flags") or []
-            llm_department = result.get("department")
+            if result.get("department"):
+                session["llm_department"] = result["department"]
             if result.get("intent") and not ext.intent:
                 ext.intent = result["intent"]
+            if result.get("next_question") and result.get("asks_for"):
+                llm_question = (result["asks_for"], result["next_question"])
 
     # Red flags: rules ALWAYS run; LLM flags are added on top.
     flags = sorted(set(triage.red_flags(text)) | set(llm_flags))
@@ -153,7 +159,7 @@ def turn(session: dict, text: str, words: list[dict] | None = None,
             return _say(session, prompts.readback(lang, session["slots"]))
         if ext.intent == "yes":
             session["state"] = "DONE"
-            visit = _finalize(session, is_emergency=False, llm_department=llm_department)
+            visit = _finalize(session, is_emergency=False, llm_department=session.get("llm_department"))
             session["visit"] = visit
             msg = prompts.t(lang, "done", token=visit["token_no"], dept=prompts.dept_name(visit["department"], lang),
                             room=prompts.directions(visit["department"], lang))
@@ -185,7 +191,10 @@ def turn(session: dict, text: str, words: list[dict] | None = None,
 
     slot, reask = _next_slot(session)
     if slot:
-        return _say(session, _ask(session, slot, reask))
+        prompt = _ask(session, slot, reask)
+        if llm_question and not reask and llm_question[0] == slot:
+            prompt = llm_question[1]  # the LLM's more natural wording, for the same slot
+        return _say(session, prompt)
 
     session["state"] = "CONFIRMING"
     session["expected"] = None
