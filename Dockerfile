@@ -4,6 +4,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PIP_DEFAULT_TIMEOUT=120 \
+    PIP_RETRIES=10 \
     DATA_DIR=/data \
     HF_HOME=/models/hf \
     TORCH_HOME=/models/torch \
@@ -22,7 +24,8 @@ RUN pip install --index-url https://download.pytorch.org/whl/cpu \
       torch==2.8.0 torchaudio==2.8.0 torchvision==0.23.0
 
 COPY requirements.txt .
-RUN pip install -r requirements.txt -c constraints.txt
+RUN pip install -r requirements.txt -c constraints.txt \
+ && pip install --no-deps whisperx==3.8.6
 
 COPY app ./app
 COPY static ./static

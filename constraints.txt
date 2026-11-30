@@ -1,4 +1,6 @@
-# Keep pip from swapping the CPU torch build for a CUDA one while resolving whisperx.
+# Keep pip from swapping the CPU torch build for a CUDA one while resolving dependencies.
 torch==2.8.0
 torchaudio==2.8.0
 torchvision==0.23.0
+# torchcodec must match torch 2.8 (0.7.x); it has no Linux ARM wheel, where pip picks its own.
+torchcodec==0.7.0; platform_machine == "x86_64"

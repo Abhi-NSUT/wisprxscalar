@@ -2,6 +2,8 @@
 
 **Voice-first OPD registration and triage for Indian hospitals.**
 
+▶ **Demo video:** https://youtu.be/HtuIKQInojE
+
 At a government hospital OPD, every patient must fill a registration form or use an app before
 seeing a doctor. That shuts out the people who most need care: the elderly, people who can't read,
 rural patients, people who can't see well. Parchi is a kiosk where the patient just **speaks in
