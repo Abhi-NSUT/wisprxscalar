@@ -128,6 +128,20 @@
     return null;
   }
 
+  // What the voice should hear. Indian voices (macOS Lekha) read "?" after Devanagari aloud as
+  // "question mark" and quotes as "quote", so punctuation becomes plain pauses. The screen keeps
+  // the original text.
+  function forSpeech(text) {
+    return text
+      .replace(/[?？]/g, st.lang === "en" ? "?" : "")
+      .replace(/[!！]/g, st.lang === "en" ? "!" : "")
+      .replace(/['"‘’“”«»]/g, "")
+      .replace(/\s*[—–-]\s*/g, ", ")
+      .replace(/[:;]/g, ",")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
   async function speak(text) {
     await voicesReady;
     return new Promise((resolve) => {
@@ -149,7 +163,7 @@
       const guard = setTimeout(done, Math.max(4000, text.length * 110));
       const next = () => {
         if (i >= parts.length) return done();
-        const u = new SpeechSynthesisUtterance(parts[i++]);
+        const u = new SpeechSynthesisUtterance(forSpeech(parts[i++]));
         if (voice) { u.voice = voice; u.lang = voice.lang; } else { u.lang = (VOICE_LANG[st.lang] || ["hi-IN"])[0]; }
         u.rate = 0.92;
         u.onend = next;
