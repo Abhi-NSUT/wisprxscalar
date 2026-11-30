@@ -244,7 +244,8 @@
   async function sendTurn(blob, text) {
     st.busy = true;
     micClass("busy");
-    setStatus(L().thinking);
+    // first answer while the speech model is still loading can take a minute: say so
+    setStatus($("model-badge").hidden ? L().thinking : L().model);
     const fd = new FormData();
     fd.append("session_id", st.session);
     if (blob) fd.append("audio", blob, "utterance." + (blob.type.includes("mp4") ? "mp4" : "webm"));
