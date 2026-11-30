@@ -1,4 +1,5 @@
 """Parchi: voice-first OPD registration + triage. FastAPI entry point."""
+import asyncio
 import logging
 import threading
 
@@ -7,15 +8,21 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from app import config, stt
+from app import config, db, dialogue, events, stt
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+log = logging.getLogger("parchi")
 
 app = FastAPI(title="Parchi", description="Bolo, aur OPD parchi lo")
 
-config.DATA_DIR.mkdir(parents=True, exist_ok=True)
+db.init()
 
 MAX_AUDIO_BYTES = 10 * 1024 * 1024
+
+
+@app.on_event("startup")
+async def _startup() -> None:
+    events.bind_loop(asyncio.get_running_loop())
 
 
 @app.get("/api/health")
@@ -43,25 +50,64 @@ def _safe_load() -> None:
     try:
         stt.get_pipeline()
     except Exception:
-        logging.getLogger("parchi").exception("Speech model failed to load")
+        log.exception("Speech model failed to load")
 
 
-@app.post("/api/stt")
-async def speech_to_text(audio: UploadFile = File(...), language: str = Form("")) -> dict:
-    """Debug endpoint: audio in -> transcript, detected language, word confidences."""
+async def _transcribe(audio: UploadFile, language: str | None) -> stt.SttResult:
     data = await audio.read()
     if not data:
         raise HTTPException(400, "Empty audio")
     if len(data) > MAX_AUDIO_BYTES:
         raise HTTPException(413, "Audio too long")
     try:
-        result = await run_in_threadpool(stt.transcribe, data, language or None)
+        return await run_in_threadpool(stt.transcribe, data, language)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     except Exception as exc:
-        logging.getLogger("parchi").exception("STT failed")
+        log.exception("STT failed")
         raise HTTPException(503, f"Speech recognition unavailable: {exc}") from exc
-    return result.as_dict()
+
+
+@app.post("/api/stt")
+async def speech_to_text(audio: UploadFile = File(...), language: str = Form("")) -> dict:
+    """Debug endpoint: audio in -> transcript, detected language, word confidences."""
+    return (await _transcribe(audio, language or None)).as_dict()
+
+
+@app.post("/api/session")
+def start_session(language: str = Form("")) -> dict:
+    session = dialogue.new_session(language or None)
+    return dialogue._respond(session, session["prompt"])
+
+
+@app.post("/api/turn")
+async def turn(
+    session_id: str = Form(...),
+    audio: UploadFile | None = File(None),
+    text: str = Form(""),
+) -> dict:
+    """One patient utterance, as audio (kiosk) or text (tests / debugging)."""
+    session = db.get_session(session_id)
+    if not session:
+        raise HTTPException(404, "Unknown session")
+    stt_info = None
+    words: list[dict] = []
+    if audio is not None:
+        result = await _transcribe(audio, session.get("language"))
+        text = result.text
+        words = [{"w": w.word, "p": w.conf} for w in result.words]
+        if not session.get("language") and result.text:
+            session["language"] = result.language  # first utterance decides, then it's locked
+        stt_info = result.as_dict()
+    response = await run_in_threadpool(dialogue.turn, session, text, words, None)
+    response["transcript"] = text
+    response["stt"] = stt_info
+    return response
+
+
+@app.get("/api/visits")
+def visits() -> list[dict]:
+    return db.list_visits()
 
 
 @app.get("/", include_in_schema=False)
