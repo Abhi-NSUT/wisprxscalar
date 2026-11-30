@@ -7,6 +7,7 @@ from app.triage import department, red_flags
     ("seene mein dard ho raha hai, saans nahi aa rahi", "chest_pain"),
     ("सीने में दर्द हो रहा है, सास नहीं आरहीं", "breathlessness"),  # real Whisper output
     ("I have chest pain", "chest_pain"),
+    ("सीने में दड़ हो रहा है, सास नहीं आरही.", "chest_pain"),  # Whisper wrote दर्द as दड़
     ("माझ्या छातीत दुखतंय", "chest_pain"),
     ("saans phool rahi hai", "breathlessness"),
     ("mera beta behosh ho gaya", "unconscious"),

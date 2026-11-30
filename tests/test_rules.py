@@ -82,3 +82,18 @@ def test_filler_is_not_a_complaint(text):
 @pytest.mark.parametrize("text", ["3 din se bukhaar", "mujhe bukhaar hai", "hmm"])
 def test_symptom_is_not_a_name(text):
     assert "name" not in extract(text, "name").slots
+
+
+@pytest.mark.parametrize("text,value", [("पुडुस.", "M"), ("अप्रुस", "M"), ("महीला", "F"), ("purus", "M"),
+                                        ("mahela", "F")])
+def test_misheard_gender(text, value):
+    assert extract(text, "gender").slots.get("gender") == value
+
+
+@pytest.mark.parametrize("text", ["nahi", "hmm", "haan", "pata nahi"])
+def test_gender_not_guessed_from_filler(text):
+    assert "gender" not in extract(text, "gender").slots
+
+
+def test_gender_not_guessed_from_other_answers():
+    assert "gender" not in extract("रंपुर से आयाहु", "gender").slots

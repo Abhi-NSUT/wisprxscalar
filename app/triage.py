@@ -86,7 +86,7 @@ DEPARTMENT_KEYWORDS: dict[str, list[str]] = {
 # that must ALL appear somewhere in the utterance.
 CHEST = ["seena", "seene", "sina", "sine", "सीना", "सीने", "chhati", "chhaati", "chati", "छाती",
          "छातीत", "chest", "dil", "दिल", "heart"]
-PAIN = ["dard", "दर्द", "pain*", "दुख*", "dukh*", "दुखत*", "वेदना", "jalan", "जलन", "bhari", "भारी",
+PAIN = ["dard", "dardh", "दर्द", "दरद", "दड", "pain*", "दुख*", "dukh*", "दुखत*", "वेदना", "jalan", "जलन", "bhari", "भारी",
         "dabav", "दबाव", "pressure", "kheench*", "खिंचाव", "दुखतंय", "दुखते"]
 
 RED_FLAGS: dict[str, list[list[list[str]]]] = {

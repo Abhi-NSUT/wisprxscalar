@@ -6,6 +6,7 @@ be understood; without it, the extractor needs a cue ("umar 45", "mera naam Rame
 """
 from __future__ import annotations
 
+import difflib
 import re
 from dataclasses import dataclass, field
 
@@ -217,6 +218,22 @@ def extract_gender(norm: str, expected: str | None) -> str | None:
             return "M"
         if toks and toks[0] in ("f", "एफ"):
             return "F"
+        # A two-way answer: for a one- or two-word reply, take the clearly closer gender word
+        # even if Whisper misheard it ("पुडुस"/"अप्रुस" -> पुरुष). Longer replies are about
+        # something else ("रंपुर से आया हूं") and never guessed from.
+        if len(toks) > 2 or any(t in NO_WORDS for t in toks):
+            return None
+        best = {"M": 0.0, "F": 0.0}
+        for tok in toks:
+            if len(tok) < 3 or tok in YES_WORDS or tok in NOT_NAMES:
+                continue
+            for words, value in ((MALE, "M"), (FEMALE, "F")):
+                for w in words:
+                    best[value] = max(best[value], difflib.SequenceMatcher(None, tok, normalize(w)).ratio())
+        winner = max(best, key=best.get)
+        loser = "F" if winner == "M" else "M"
+        if best[winner] >= 0.5 and best[winner] - best[loser] >= 0.15:
+            return winner
     return None
 
 

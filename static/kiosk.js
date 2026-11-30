@@ -1,40 +1,424 @@
-// Parchi kiosk. Phase 1: health badge + language picker; voice flow lands in Phase 3.
+// Parchi kiosk: voice-only OPD registration.
+// Flow: pick language (or just speak) -> app speaks a question -> mic listens until ~1.5 s of
+// silence -> audio goes to /api/turn -> form fills live -> next question ... -> token / emergency.
 (() => {
-  const badge = document.getElementById("mode-badge");
-  const hospital = document.getElementById("hospital");
-  const status = document.getElementById("status");
-  let lang = null;
+  const $ = (id) => document.getElementById(id);
 
-  async function loadHealth() {
+  const UI = {
+    hi: {
+      listening: "बोलिए… मैं सुन रहा हूँ", thinking: "सुन रहा हूँ… समझ रहा हूँ", speaking: "",
+      tap: "बोलने के लिए माइक दबाइए", model: "मॉडल तैयार हो रहा है… पहली बार में एक मिनट लग सकता है",
+      mic_denied: "माइक की अनुमति दीजिए", error: "कुछ गड़बड़ हुई। माइक दबाकर फिर बोलिए।",
+      replay: "फिर से सुनिए", restart: "नया मरीज़", form: "ओपीडी रजिस्ट्रेशन", your_token: "आपका टोकन",
+      print: "पर्ची प्रिंट कीजिए", em_title: "तुरंत इमरजेंसी वार्ड जाइए",
+      fields: { name: "नाम", age: "उम्र", gender: "लिंग", complaint: "तकलीफ", duration_days: "कितने दिन से",
+                phone: "मोबाइल", location: "गांव / शहर" },
+      M: "पुरुष", F: "महिला", days: (n) => (n === 0 ? "आज से" : n === 1 ? "कल से" : `${n} दिन`),
+    },
+    en: {
+      listening: "Speak now… I am listening", thinking: "Listening… understanding", speaking: "",
+      tap: "Tap the mic to speak", model: "Speech model is loading… the first time can take a minute",
+      mic_denied: "Please allow microphone access", error: "Something went wrong. Tap the mic and speak again.",
+      replay: "Hear again", restart: "New patient", form: "OPD Registration", your_token: "Your token",
+      print: "Print parchi", em_title: "Go to the Emergency ward now",
+      fields: { name: "Name", age: "Age", gender: "Gender", complaint: "Problem", duration_days: "Since",
+                phone: "Mobile", location: "Village / city" },
+      M: "Male", F: "Female", days: (n) => (n === 0 ? "today" : n === 1 ? "1 day" : `${n} days`),
+    },
+    mr: {
+      listening: "बोला… मी ऐकतोय", thinking: "ऐकतोय… समजून घेतोय", speaking: "",
+      tap: "बोलण्यासाठी माइक दाबा", model: "मॉडेल तयार होत आहे… पहिल्यांदा एक मिनिट लागू शकतो",
+      mic_denied: "माइकची परवानगी द्या", error: "काहीतरी चुकलं. माइक दाबून पुन्हा बोला.",
+      replay: "पुन्हा ऐका", restart: "नवीन रुग्ण", form: "ओपीडी नोंदणी", your_token: "तुमचा टोकन",
+      print: "पावती प्रिंट करा", em_title: "लगेच इमर्जन्सी वॉर्डमध्ये जा",
+      fields: { name: "नाव", age: "वय", gender: "लिंग", complaint: "त्रास", duration_days: "किती दिवस",
+                phone: "मोबाईल", location: "गाव / शहर" },
+      M: "पुरुष", F: "स्त्री", days: (n) => (n === 0 ? "आजपासून" : n === 1 ? "कालपासून" : `${n} दिवस`),
+    },
+  };
+  const FIELD_ORDER = ["name", "age", "gender", "complaint", "duration_days", "phone", "location"];
+  const VOICE_LANG = { hi: ["hi-IN", "hi"], en: ["en-IN", "en-GB", "en-US", "en"], mr: ["mr-IN", "mr", "hi-IN", "hi"] };
+
+  // VAD tuning
+  const SILENCE_MS = 1500, MAX_UTTERANCE_MS = 12000, NO_SPEECH_MS = 7000, MIN_SPEECH_MS = 200;
+
+  const st = {
+    session: null, lang: "hi", stream: null, ctx: null, analyser: null, recorder: null,
+    listening: false, busy: false, speaking: false, prompt: "", misses: 0, timers: [], resp: null,
+  };
+  const L = () => UI[st.lang] || UI.hi;
+
+  // ---------- screens ----------
+  function show(id) {
+    for (const s of ["screen-start", "screen-convo", "screen-done", "screen-emergency"]) $(s).hidden = s !== id;
+  }
+  function setStatus(text) { $("status").textContent = text || ""; }
+  function micClass(cls) {
+    $("mic").className = "mic-btn" + (cls ? " " + cls : "");
+  }
+  function applyI18n() {
+    document.documentElement.lang = st.lang;
+    document.querySelectorAll("[data-i18n]").forEach((el) => {
+      const v = L()[el.dataset.i18n];
+      if (typeof v === "string") el.textContent = v;
+    });
+  }
+
+  // ---------- health / badges ----------
+  async function pollHealth() {
     try {
-      const res = await fetch("/api/health");
-      const h = await res.json();
-      hospital.textContent = h.hospital;
-      badge.hidden = false;
-      if (h.llm_enabled) {
-        badge.textContent = "LLM on";
-        badge.classList.add("ok");
-      } else {
-        badge.textContent = "LLM key not set — using offline mode";
+      const h = await (await fetch("/api/health")).json();
+      $("hospital").textContent = h.hospital;
+      const mode = $("mode-badge");
+      mode.hidden = false;
+      mode.textContent = h.llm_enabled ? "LLM on" : "LLM key not set — using offline mode";
+      mode.classList.toggle("ok", h.llm_enabled);
+      const model = $("model-badge");
+      if (h.stt_status === "ready") {
+        model.hidden = true;
+        return;
       }
+      model.hidden = false;
+      model.className = "badge " + (h.stt_status === "error" ? "" : "info");
+      model.textContent = h.stt_status === "error" ? "Speech model failed to load" : "Speech model loading…";
+      if (h.stt_status !== "error") setTimeout(pollHealth, 3000);
     } catch {
-      badge.hidden = false;
-      badge.textContent = "Server not reachable";
+      $("mode-badge").hidden = false;
+      $("mode-badge").textContent = "Server not reachable";
+      setTimeout(pollHealth, 5000);
     }
   }
 
-  document.querySelectorAll(".lang-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      document.querySelectorAll(".lang-btn").forEach((b) => b.classList.remove("selected"));
-      btn.classList.add("selected");
-      lang = btn.dataset.lang;
-      status.textContent = btn.textContent;
+  // ---------- speech out ----------
+  function pickVoice(lang) {
+    const voices = window.speechSynthesis ? speechSynthesis.getVoices() : [];
+    for (const want of VOICE_LANG[lang] || VOICE_LANG.hi) {
+      const w = want.toLowerCase();
+      const v = voices.find((x) => x.lang.replace("_", "-").toLowerCase() === w)
+        || voices.find((x) => x.lang.replace("_", "-").toLowerCase().startsWith(w));
+      if (v) return v;
+    }
+    return null;
+  }
+
+  function speak(text) {
+    return new Promise((resolve) => {
+      if (!text || !window.speechSynthesis) return resolve();
+      speechSynthesis.cancel();
+      st.speaking = true;
+      micClass("speaking");
+      const voice = pickVoice(st.lang);
+      // Chrome cuts long utterances; speak sentence by sentence.
+      const parts = text.split(/(?<=[।.?!])\s+/).filter(Boolean);
+      let i = 0;
+      const done = () => {
+        clearTimeout(guard);
+        st.speaking = false;
+        micClass("");
+        resolve();
+      };
+      // onend sometimes never fires in Chrome; never let that freeze the kiosk.
+      const guard = setTimeout(done, Math.max(4000, text.length * 110));
+      const next = () => {
+        if (i >= parts.length) return done();
+        const u = new SpeechSynthesisUtterance(parts[i++]);
+        if (voice) { u.voice = voice; u.lang = voice.lang; } else { u.lang = (VOICE_LANG[st.lang] || ["hi-IN"])[0]; }
+        u.rate = 0.92;
+        u.onend = next;
+        u.onerror = next;
+        speechSynthesis.speak(u);
+      };
+      next();
     });
+  }
+
+  // ---------- mic in ----------
+  async function ensureMic() {
+    if (st.stream) return true;
+    try {
+      st.stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      });
+      st.ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const src = st.ctx.createMediaStreamSource(st.stream);
+      st.analyser = st.ctx.createAnalyser();
+      st.analyser.fftSize = 2048;
+      src.connect(st.analyser);
+      return true;
+    } catch (e) {
+      console.warn("mic error", e);
+      return false;
+    }
+  }
+
+  function rms() {
+    const buf = new Float32Array(st.analyser.fftSize);
+    st.analyser.getFloatTimeDomainData(buf);
+    let sum = 0;
+    for (const x of buf) sum += x * x;
+    return Math.sqrt(sum / buf.length);
+  }
+
+  function pickMime() {
+    for (const m of ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus"]) {
+      if (window.MediaRecorder && MediaRecorder.isTypeSupported(m)) return m;
+    }
+    return "";
+  }
+
+  async function listen() {
+    if (st.listening || st.busy || !st.session) return;
+    if (!(await ensureMic())) {
+      setStatus(L().mic_denied);
+      return;
+    }
+    if (st.ctx.state === "suspended") await st.ctx.resume();
+    const mime = pickMime();
+    const rec = new MediaRecorder(st.stream, mime ? { mimeType: mime } : undefined);
+    const chunks = [];
+    rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+    st.recorder = rec;
+    st.listening = true;
+    micClass("listening");
+    setStatus(L().listening);
+
+    const started = performance.now();
+    let floor = 0, floorN = 0, speechMs = 0, lastVoice = 0, heardSpeech = false;
+    let lastTick = started;
+
+    const stop = (send) => {
+      if (!st.listening) return;
+      st.listening = false;
+      clearInterval(loop);
+      $("level-bar").style.width = "0";
+      rec.onstop = () => {
+        if (send && heardSpeech) {
+          sendTurn(new Blob(chunks, { type: rec.mimeType || "audio/webm" }));
+        } else if (send === false) {
+          micClass("");
+        } else {
+          noSpeech();
+        }
+      };
+      rec.stop();
+    };
+    st.stopListening = stop;
+
+    const loop = setInterval(() => {
+      const now = performance.now();
+      const dt = now - lastTick;
+      lastTick = now;
+      const level = rms();
+      $("level-bar").style.width = Math.min(100, level * 600) + "%";
+      if (now - started < 300) {  // calibrate background noise
+        floor += level; floorN += 1;
+        return;
+      }
+      const threshold = Math.max(0.012, (floorN ? floor / floorN : 0) * 2.5);
+      if (level > threshold) {
+        speechMs += dt;
+        lastVoice = now;
+        if (speechMs >= MIN_SPEECH_MS) heardSpeech = true;
+      }
+      const elapsed = now - started;
+      if (heardSpeech && now - lastVoice > SILENCE_MS) stop(true);
+      else if (elapsed > MAX_UTTERANCE_MS) stop(true);
+      else if (!heardSpeech && elapsed > NO_SPEECH_MS) stop(true);
+    }, 50);
+    rec.start(250);
+  }
+
+  async function noSpeech() {
+    st.misses += 1;
+    micClass("");
+    if (st.misses >= 2) {  // stop nagging; wait for a tap
+      setStatus(L().tap);
+      return;
+    }
+    await speak(st.prompt);
+    listen();
+  }
+
+  // ---------- server ----------
+  async function sendTurn(blob, text) {
+    st.busy = true;
+    micClass("busy");
+    setStatus(L().thinking);
+    const fd = new FormData();
+    fd.append("session_id", st.session);
+    if (blob) fd.append("audio", blob, "utterance." + (blob.type.includes("mp4") ? "mp4" : "webm"));
+    if (text) fd.append("text", text);
+    try {
+      const res = await fetch("/api/turn", { method: "POST", body: fd });
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || res.statusText);
+      const data = await res.json();
+      st.busy = false;
+      st.misses = 0;
+      await render(data);
+    } catch (e) {
+      console.error(e);
+      st.busy = false;
+      micClass("");
+      setStatus(L().error + (String(e.message || "").includes("unavailable") ? " (speech model)" : ""));
+    }
+  }
+
+  async function startSession(lang) {
+    clearTimers();
+    if (window.speechSynthesis) speechSynthesis.cancel();
+    st.lang = lang || "hi";
+    applyI18n();
+    $("start-status").textContent = "";
+    const micOk = await ensureMic();  // ask permission while we still have the user's tap
+    if (!micOk) $("start-status").textContent = UI.hi.mic_denied + " · " + UI.en.mic_denied;
+    const fd = new FormData();
+    fd.append("language", lang || "");
+    const data = await (await fetch("/api/session", { method: "POST", body: fd })).json();
+    st.session = data.session_id;
+    $("heard").hidden = true;
+    show("screen-convo");
+    await render(data);
+  }
+
+  // ---------- rendering ----------
+  function fieldValue(slot, v) {
+    if (v === null || v === undefined || v === "") return "";
+    if (slot === "gender") return L()[v] || v;
+    if (slot === "duration_days") return L().days(Number(v));
+    if (slot === "phone") return String(v).replace(/(\d{5})(\d+)/, "$1 $2");
+    return String(v);
+  }
+
+  function renderFields(data) {
+    const dl = $("fields");
+    const prev = st.resp ? st.resp.slots : {};
+    dl.innerHTML = "";
+    for (const slot of FIELD_ORDER) {
+      const dt = document.createElement("dt");
+      dt.textContent = L().fields[slot];
+      const dd = document.createElement("dd");
+      const val = fieldValue(slot, data.slots[slot]);
+      dd.textContent = val || "—";
+      if (!val) dd.classList.add("empty");
+      if (data.expected === slot) dd.classList.add("asking");
+      if ((data.uncertain || []).includes(slot)) dd.classList.add("uncertain");
+      if (val && prev[slot] !== data.slots[slot]) dd.classList.add("filled");
+      dl.append(dt, dd);
+    }
+  }
+
+  async function render(data) {
+    if (data.language && data.language !== st.lang) {
+      st.lang = data.language;
+      applyI18n();
+    }
+    renderFields(data);
+    st.resp = data;
+    st.prompt = data.prompt;
+    if (data.transcript) {
+      $("heard").hidden = false;
+      $("heard").textContent = data.transcript;
+    }
+    if (data.llm === "error") {
+      $("mode-badge").textContent = "LLM error — using offline rules";
+      $("mode-badge").classList.remove("ok");
+    }
+    if (data.state === "EMERGENCY") return showEmergency(data);
+    if (data.state === "DONE") return showDone(data);
+    $("prompt").textContent = data.prompt;
+    setStatus("");
+    await speak(data.prompt);
+    if (!$("screen-convo").hidden) listen();
+  }
+
+  async function showDone(data) {
+    const v = data.visit;
+    show("screen-done");
+    $("token").textContent = v.token_no;
+    $("dept").textContent = `${v.department_local} · ${v.token_label}`;
+    $("directions").textContent = v.directions;
+    $("qr").src = `/api/qr/${v.id}.png`;
+    $("print").href = v.url;
+    await speak(data.prompt);
+    let left = 45;
+    const tick = () => {
+      $("countdown").textContent = `(${left})`;
+      if (left-- <= 0) reset();
+      else st.timers.push(setTimeout(tick, 1000));
+    };
+    tick();
+  }
+
+  async function showEmergency(data) {
+    show("screen-emergency");
+    $("em-title").textContent = L().em_title;
+    $("em-sub").textContent = st.lang === "en" ? "Do not wait in the queue." : UI.en.em_title + " — do not wait in the queue";
+    $("em-token").textContent = data.visit ? data.visit.token_label : "";
+    $("em-where").textContent = data.visit ? data.visit.directions : "";
+    $("em-flags").innerHTML = "";
+    for (const f of data.red_flags) {
+      const li = document.createElement("li");
+      li.textContent = f.label;
+      $("em-flags").append(li);
+    }
+    await speak(data.prompt);
+    await speak(data.prompt);
+  }
+
+  function clearTimers() {
+    st.timers.forEach(clearTimeout);
+    st.timers = [];
+  }
+
+  function reset() {
+    clearTimers();
+    if (st.listening && st.stopListening) st.stopListening(false);
+    if (window.speechSynthesis) speechSynthesis.cancel();
+    Object.assign(st, { session: null, resp: null, prompt: "", misses: 0, busy: false, listening: false });
+    st.lang = "hi";
+    applyI18n();
+    $("countdown").textContent = "";
+    show("screen-start");
+  }
+
+  // ---------- events ----------
+  document.querySelectorAll(".lang-btn").forEach((b) => b.addEventListener("click", () => startSession(b.dataset.lang)));
+  $("start-mic").addEventListener("click", () => startSession(""));
+  $("mic").addEventListener("click", () => {
+    if (st.busy) return;
+    if (st.listening) return st.stopListening(true);  // manual stop = send now
+    if (st.speaking && window.speechSynthesis) speechSynthesis.cancel();
+    st.misses = 0;
+    listen();
+  });
+  const replay = async () => {
+    if (st.listening && st.stopListening) st.stopListening(false);
+    await speak(st.prompt);
+    if (!$("screen-convo").hidden) listen();
+  };
+  $("replay").addEventListener("click", replay);
+  $("replay-done").addEventListener("click", () => speak(st.prompt));
+  for (const id of ["restart", "next-patient", "em-restart"]) $(id).addEventListener("click", reset);
+  document.addEventListener("keydown", (e) => {  // space bar = mic, for keyboard / switch users
+    if (e.code === "Space" && !$("screen-convo").hidden && e.target.tagName !== "INPUT") {
+      e.preventDefault();
+      $("mic").click();
+    }
   });
 
-  document.getElementById("mic").addEventListener("click", () => {
-    status.textContent = "Voice registration jald aa raha hai…";
-  });
+  if (new URLSearchParams(location.search).has("debug")) {
+    $("debug-form").hidden = false;
+    $("debug-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const t = $("debug-text").value.trim();
+      if (!t || !st.session) return;
+      if (st.listening && st.stopListening) st.stopListening(false);
+      $("debug-text").value = "";
+      sendTurn(null, t);
+    });
+  }
 
-  loadHealth();
+  if (window.speechSynthesis) speechSynthesis.onvoiceschanged = () => speechSynthesis.getVoices();
+  fetch("/api/warmup", { method: "POST" }).catch(() => {});
+  pollHealth();
 })();

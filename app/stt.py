@@ -1,23 +1,29 @@
 """Speech-to-text with WhisperX (faster-whisper backend, CPU int8).
 
 Built against whisperx 3.8.6 / faster-whisper 1.2.1:
-  - whisperx.load_model(arch, "cpu", compute_type="int8", vad_method="silero", ...)
-    returns a FasterWhisperPipeline whose `.model` is the faster_whisper.WhisperModel.
-  - WhisperModel.detect_language(audio) -> (lang, prob, [(lang, prob), ...])
-  - whisperx.load_align_model / whisperx.align give per-word "score" (alignment only
-    exists for some languages: hi and en yes, mr no).
+  - whisperx.load_model(arch, "cpu", compute_type="int8", vad_method="silero", asr_options=...)
+    returns a FasterWhisperPipeline; .transcribe() gives segments with avg_logprob.
+  - its `.model` is the faster_whisper.WhisperModel, used for language detection
+    (full probability list) and as a fallback decoder for very short clips.
+  - whisperx.load_align_model / whisperx.align give per-word scores (hi, en: yes; mr: no).
 
-Measured on CPU (Apple M1, Docker, `small` int8, 4 s Hindi clip): decode ~4-5 s, but
-wav2vec2 alignment adds ~13 s per utterance. So per-word confidence comes from Whisper's
-own word probabilities (every language, no extra pass); WhisperX alignment is opt-in
-with STT_ALIGN=1 and only runs when an align model exists for the language.
-4 threads beat 8 inside Docker (the VM oversubscribes), hence the STT_THREADS default.
+What we measured on CPU (Apple M1 Docker, `small` int8, 4 threads, Hindi clips):
+  - WhisperX batched decode, beam 3, no prompt: ~3.5 s per answer and the cleanest text.
+  - faster-whisper with word_timestamps=True fell into loops ("... अपने अपने अपने") and took
+    10-60 s; without word timestamps it is clean.
+  - Any initial prompt leaks into short answers ("तीन दिन से" -> "बुखार, साल, बुखार"), so
+    none is used.
+  - wav2vec2 alignment adds ~13 s per answer, so it is opt-in (STT_ALIGN=1).
+  - 4 threads beat 8 inside Docker (the VM oversubscribes).
+So per-word confidence is the segment's exp(avg_logprob) applied to each of its words,
+or the WhisperX alignment score when STT_ALIGN=1 and an align model exists.
 
 The model is loaded lazily on first use and cached in module globals.
 """
 from __future__ import annotations
 
 import logging
+import math
 import os
 import subprocess
 import tempfile
@@ -33,12 +39,6 @@ log = logging.getLogger("parchi.stt")
 
 SAMPLE_RATE = 16000
 SUPPORTED_LANGS = ("hi", "en", "mr")
-# Biases decoding toward the registration vocabulary (mixed Hindi / Hinglish / English).
-INITIAL_PROMPT = (
-    "मेरा नाम, उम्र, साल, बुखार, दर्द, दिन से, मोबाइल नंबर, गाँव. "
-    "Mera naam, umar, saal, bukhaar, dard, din se, mobile number."
-)
-
 STT_THREADS = int(os.getenv("STT_THREADS") or min(4, os.cpu_count() or 1))
 STT_BEAM = int(os.getenv("STT_BEAM") or 3)
 STT_ALIGN = os.getenv("STT_ALIGN", "0").lower() in ("1", "true", "yes")
@@ -113,7 +113,12 @@ def get_pipeline():
                     "cpu",
                     compute_type="int8",
                     vad_method="silero",
-                    asr_options={"initial_prompt": INITIAL_PROMPT},
+                    asr_options={
+                        "beam_size": STT_BEAM,
+                        "best_of": 1,
+                        "temperatures": [0.0, 0.4],
+                        "initial_prompt": None,
+                    },
                     threads=STT_THREADS,
                     download_root=os.path.join(os.getenv("HF_HOME", "/models/hf"), "whisper"),
                 )
@@ -133,7 +138,7 @@ def _get_align(lang: str):
         try:
             _align_cache[lang] = whisperx.load_align_model(language_code=lang, device="cpu")
         except Exception as exc:
-            log.info("No alignment model for %s (%s); using segment confidence", lang, exc)
+            log.info("No alignment model for %s (%s)", lang, exc)
             _align_cache[lang] = None
     return _align_cache[lang]
 
@@ -153,30 +158,28 @@ def detect_language(audio: np.ndarray) -> tuple[str, dict[str, float]]:
     return best, {k: round(v, 3) for k, v in scores.items()}
 
 
-def _decode(audio: np.ndarray, lang: str, vad: bool) -> tuple[str, list[Word]]:
-    """One faster-whisper pass returning text and per-word probabilities."""
-    model = get_pipeline().model
-    segments, _ = model.transcribe(
-        audio,
-        language=lang,
-        beam_size=STT_BEAM,
-        vad_filter=vad,
-        word_timestamps=True,
-        initial_prompt=INITIAL_PROMPT,
-        condition_on_previous_text=False,
+def _segment_words(text: str, avg_logprob: float | None) -> list[Word]:
+    conf = math.exp(avg_logprob) if avg_logprob is not None else 0.5
+    return [Word(w, conf) for w in text.split()]
+
+
+def _short_clip_decode(audio: np.ndarray, lang: str) -> tuple[str, list[Word]]:
+    """VAD can swallow a 0.5 s "haan": decode the raw audio directly instead."""
+    segments, _ = get_pipeline().model.transcribe(
+        audio, language=lang, beam_size=STT_BEAM, vad_filter=False, without_timestamps=True,
+        condition_on_previous_text=False, temperature=(0.0, 0.4),
+        max_new_tokens=min(400, int(len(audio) / SAMPLE_RATE * 45) + 20),
     )
     words: list[Word] = []
     texts: list[str] = []
     for seg in segments:
         texts.append(seg.text.strip())
-        for w in seg.words or []:
-            if w.word.strip():
-                words.append(Word(w.word.strip(), float(w.probability)))
+        words += _segment_words(seg.text.strip(), seg.avg_logprob)
     return " ".join(t for t in texts if t).strip(), words
 
 
 def _align_scores(text: str, audio: np.ndarray, lang: str) -> list[Word] | None:
-    """Optional WhisperX forced alignment (STT_ALIGN=1) for per-word scores."""
+    """Optional WhisperX forced alignment (STT_ALIGN=1) for true per-word scores."""
     if not STT_ALIGN:
         return None
     align = _get_align(lang)
@@ -189,7 +192,7 @@ def _align_scores(text: str, audio: np.ndarray, lang: str) -> list[Word] | None:
     try:
         out = whisperx.align(segment, model_a, meta, audio, "cpu")
     except Exception as exc:
-        log.warning("Alignment failed (%s); keeping Whisper word probabilities", exc)
+        log.warning("Alignment failed (%s); keeping segment confidence", exc)
         return None
     words = [Word(w["word"], float(w.get("score", 0.0))) for w in out.get("word_segments", [])]
     return words or None
@@ -203,18 +206,22 @@ def transcribe(data: bytes, language: str | None = None) -> SttResult:
     if duration < 0.2:
         return SttResult("", language or "hi", seconds=time.time() - started, audio_seconds=duration)
 
-    get_pipeline()
+    pipeline = get_pipeline()
     probs: dict[str, float] = {}
     if language not in SUPPORTED_LANGS:
         language, probs = detect_language(audio)
 
-    text, words = _decode(audio, language, vad=True)
-    if not text:  # VAD can swallow a 0.5 s "haan"; retry on the raw audio
-        text, words = _decode(audio, language, vad=False)
+    result = pipeline.transcribe(audio, language=language, batch_size=4)
+    segments = [s for s in result.get("segments", []) if s.get("text", "").strip()]
+    if segments:
+        text = " ".join(s["text"].strip() for s in segments)
+        words = [w for s in segments for w in _segment_words(s["text"].strip(), s.get("avg_logprob"))]
+    else:
+        text, words = _short_clip_decode(audio, language)
 
     aligned_words = _align_scores(text, audio, language) if text else None
     return SttResult(
-        text=text,
+        text=text.strip(),
         language=language,
         language_probs=probs,
         words=aligned_words or words,

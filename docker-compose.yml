@@ -9,6 +9,7 @@ services:
         required: false
     environment:
       WHISPER_MODEL: ${WHISPER_MODEL:-small}
+      TZ: ${TZ:-Asia/Kolkata}   # tokens restart at local midnight
     volumes:
       - models:/models   # Whisper / alignment / VAD weights, kept across restarts
       - data:/data       # SQLite database

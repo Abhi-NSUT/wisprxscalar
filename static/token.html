@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="hi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OPD Parchi</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 1rem; background: #e2e8f0; color: #0f172a;
+      font-family: system-ui, "Noto Sans Devanagari", "Noto Sans", sans-serif;
+    }
+    .slip {
+      max-width: 420px; margin: 0 auto; background: #fff; border: 2px dashed #334155;
+      border-radius: 10px; padding: 1.2rem 1.4rem;
+    }
+    header { text-align: center; border-bottom: 2px solid #0f172a; padding-bottom: 0.6rem; }
+    header h1 { margin: 0; font-size: 1.25rem; }
+    header p { margin: 0.2rem 0 0; font-size: 0.85rem; color: #475569; }
+    .token-row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin: 0.9rem 0; }
+    .token-label { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.08em; color: #475569; }
+    .token { font-size: 3.6rem; font-weight: 900; line-height: 1; }
+    .token-code { font-size: 1rem; font-weight: 700; }
+    .qr { width: 120px; height: 120px; }
+    .dept { font-size: 1.3rem; font-weight: 800; margin: 0; }
+    .dir { margin: 0.15rem 0 0.8rem; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
+    th { text-align: left; color: #475569; font-weight: 500; padding: 0.25rem 0.5rem 0.25rem 0; width: 38%; vertical-align: top; }
+    td { padding: 0.25rem 0; font-weight: 700; }
+    td.review::after { content: " ⚑"; color: #b45309; }
+    .emergency { background: #dc2626; color: #fff; text-align: center; font-weight: 900; padding: 0.5rem; border-radius: 6px; margin-top: 0.6rem; }
+    footer { margin-top: 0.9rem; font-size: 0.75rem; color: #64748b; text-align: center; }
+    .actions { text-align: center; margin: 1rem 0; }
+    .actions button { font-size: 1.1rem; padding: 0.7rem 1.6rem; border-radius: 10px; border: none; background: #15803d; color: #fff; font-weight: 700; cursor: pointer; }
+    .missing { text-align: center; padding: 3rem 1rem; }
+    @media print {
+      body { background: #fff; padding: 0; }
+      .slip { border: none; max-width: 80mm; padding: 0; }
+      .actions { display: none; }
+      @page { size: 80mm auto; margin: 4mm; }
+    }
+  </style>
+</head>
+<body>
+  <div class="actions"><button onclick="window.print()">🖨 Print parchi</button></div>
+  <article class="slip" id="slip" hidden>
+    <header>
+      <h1 id="hospital"></h1>
+      <p>OPD Parchi · ओपीडी पर्ची</p>
+    </header>
+    <div class="token-row">
+      <div>
+        <div class="token-label">Token · टोकन</div>
+        <div class="token" id="token"></div>
+        <div class="token-code" id="token-code"></div>
+      </div>
+      <img class="qr" id="qr" alt="QR code">
+    </div>
+    <p class="dept" id="dept"></p>
+    <p class="dir" id="dir"></p>
+    <table id="details"></table>
+    <div class="emergency" id="emergency" hidden></div>
+    <footer id="footer"></footer>
+  </article>
+  <p class="missing" id="missing" hidden>Parchi not found.</p>
+
+  <script>
+    (async () => {
+      const id = location.pathname.split("/").pop();
+      const res = await fetch(`/api/visits/${id}`);
+      if (!res.ok) { document.getElementById("missing").hidden = false; return; }
+      const v = await res.json();
+      const $ = (x) => document.getElementById(x);
+      const review = new Set(v.needs_review || []);
+      $("hospital").textContent = v.hospital;
+      $("token").textContent = v.token_no;
+      $("token-code").textContent = v.token_label;
+      $("qr").src = `/api/qr/${v.id}.png`;
+      $("dept").textContent = v.department_local === v.department ? v.department : `${v.department_local} · ${v.department}`;
+      $("dir").textContent = v.directions === v.directions_en ? v.directions : `${v.directions} · ${v.directions_en}`;
+      const gender = { M: "Male · पुरुष", F: "Female · महिला" };
+      const rows = [
+        ["Name · नाम", v.name, "name"],
+        ["Age · उम्र", v.age, "age"],
+        ["Gender · लिंग", gender[v.gender] || v.gender, "gender"],
+        ["Problem · तकलीफ", v.complaint, "complaint"],
+        ["Since · कब से", v.duration_days != null ? `${v.duration_days} day(s)` : null, "duration_days"],
+        ["Mobile · मोबाइल", v.phone, "phone"],
+        ["Village · गांव", v.location, "location"],
+        ["ABHA", v.abha_number, "abha_number"],
+      ];
+      for (const [label, value, key] of rows) {
+        if ((value === null || value === undefined || value === "") && !review.has(key)) continue;
+        const tr = document.createElement("tr");
+        const th = document.createElement("th"); th.textContent = label;
+        const td = document.createElement("td"); td.textContent = value ?? "—";
+        if (review.has(key)) td.className = "review";
+        tr.append(th, td);
+        $("details").append(tr);
+      }
+      if (v.is_emergency) {
+        $("emergency").hidden = false;
+        $("emergency").textContent = "EMERGENCY · इमरजेंसी — " + (v.red_flags || []).join(", ").replaceAll("_", " ");
+      }
+      const t = new Date(v.created_at);
+      $("footer").textContent = `${t.toLocaleDateString("en-IN")} ${t.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}`
+        + (review.size ? " · ⚑ = please verify at the desk" : "") + " · Registration only, not a diagnosis";
+      $("slip").hidden = false;
+      document.title = `OPD Parchi ${v.token_label}`;
+    })();
+  </script>
+</body>
+</html>

@@ -1,14 +1,16 @@
 """Parchi: voice-first OPD registration + triage. FastAPI entry point."""
 import asyncio
+import io
 import logging
 import threading
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+import qrcode
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from app import config, db, dialogue, events, stt
+from app import config, db, dialogue, events, prompts, stt
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
 log = logging.getLogger("parchi")
@@ -108,6 +110,36 @@ async def turn(
 @app.get("/api/visits")
 def visits() -> list[dict]:
     return db.list_visits()
+
+
+@app.get("/api/visits/{visit_id}")
+def visit(visit_id: int) -> dict:
+    v = db.get_visit(visit_id)
+    if not v:
+        raise HTTPException(404, "Unknown visit")
+    lang = v.get("language") or "hi"
+    v["department_local"] = prompts.dept_name(v["department"], lang)
+    v["directions"] = prompts.directions(v["department"], lang)
+    v["directions_en"] = prompts.directions(v["department"], "en")
+    v["hospital"] = config.HOSPITAL_NAME
+    return v
+
+
+@app.get("/api/qr/{visit_id}.png")
+def qr(visit_id: int, request: Request) -> Response:
+    """QR code encoding the parchi URL /token/{id}."""
+    if not db.get_visit(visit_id):
+        raise HTTPException(404, "Unknown visit")
+    url = str(request.base_url).rstrip("/") + f"/token/{visit_id}"
+    img = qrcode.make(url, box_size=8, border=2)
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return Response(buf.getvalue(), media_type="image/png", headers={"Cache-Control": "max-age=86400"})
+
+
+@app.get("/token/{visit_id}", include_in_schema=False)
+def token_page(visit_id: int) -> FileResponse:
+    return FileResponse(config.STATIC_DIR / "token.html")
 
 
 @app.get("/", include_in_schema=False)

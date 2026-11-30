@@ -14,25 +14,75 @@
     </div>
     <div class="topbar-right">
       <span id="hospital" class="hospital"></span>
+      <span id="model-badge" class="badge" hidden></span>
       <span id="mode-badge" class="badge" hidden></span>
     </div>
   </header>
 
-  <main class="screen" id="screen-language">
+  <!-- 1. Language / start -->
+  <main class="screen" id="screen-start">
     <h1 class="greeting">नमस्ते! अपनी भाषा चुनिए</h1>
     <p class="sub">Choose your language · आपली भाषा निवडा</p>
-
     <div class="lang-grid" role="group" aria-label="Language">
       <button class="lang-btn" data-lang="hi">हिंदी</button>
       <button class="lang-btn" data-lang="en">English</button>
       <button class="lang-btn" data-lang="mr">मराठी</button>
     </div>
-
-    <button class="mic-btn" id="mic" aria-label="Bolne ke liye dabaiye">
+    <button class="mic-btn" id="start-mic" aria-label="Bolna shuru kariye">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2Z"/></svg>
     </button>
-    <p class="hint">Ya seedha bolna shuru kariye — mic dabaiye</p>
-    <p class="status" id="status" aria-live="polite"></p>
+    <p class="hint">Ya seedha mic dabaiye aur apni bhasha mein boliye</p>
+    <p class="status" id="start-status" aria-live="polite"></p>
+  </main>
+
+  <!-- 2. Conversation -->
+  <main class="screen convo" id="screen-convo" hidden>
+    <section class="talk">
+      <p class="prompt" id="prompt" aria-live="polite"></p>
+      <button class="mic-btn" id="mic" aria-label="Boliye">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2Z"/></svg>
+      </button>
+      <div class="level" aria-hidden="true"><div id="level-bar"></div></div>
+      <p class="status" id="status" aria-live="polite"></p>
+      <p class="bubble" id="heard" hidden></p>
+      <div class="talk-actions">
+        <button class="ghost-btn" id="replay">🔁 <span data-i18n="replay">Phir se suniye</span></button>
+        <button class="ghost-btn" id="restart">↺ <span data-i18n="restart">Naya patient</span></button>
+      </div>
+      <form id="debug-form" class="debug" hidden>
+        <input id="debug-text" placeholder="debug: type what the patient says" autocomplete="off">
+        <button>Send</button>
+      </form>
+    </section>
+    <section class="form-card" aria-label="Registration form">
+      <h2 data-i18n="form">OPD Registration</h2>
+      <dl id="fields"></dl>
+    </section>
+  </main>
+
+  <!-- 3. Token issued -->
+  <main class="screen done" id="screen-done" hidden>
+    <p class="done-label" data-i18n="your_token">Aapka token</p>
+    <p class="token" id="token"></p>
+    <p class="dept" id="dept"></p>
+    <p class="directions" id="directions"></p>
+    <img class="qr" id="qr" alt="QR code for your parchi">
+    <div class="talk-actions">
+      <a class="primary-btn" id="print" target="_blank" data-i18n="print">Parchi print kariye</a>
+      <button class="ghost-btn" id="replay-done">🔁 <span data-i18n="replay">Phir se suniye</span></button>
+      <button class="ghost-btn" id="next-patient">↺ <span data-i18n="restart">Naya patient</span> <span id="countdown"></span></button>
+    </div>
+  </main>
+
+  <!-- 4. Emergency -->
+  <main class="screen emergency" id="screen-emergency" hidden role="alert">
+    <p class="em-icon" aria-hidden="true">⚠</p>
+    <h1 id="em-title">तुरंत इमरजेंसी वार्ड जाइए</h1>
+    <p class="em-sub" id="em-sub">Go to the Emergency ward now — do not wait in the queue</p>
+    <p class="em-token" id="em-token"></p>
+    <ul class="em-flags" id="em-flags"></ul>
+    <p class="em-where" id="em-where"></p>
+    <button class="ghost-btn light" id="em-restart">↺ <span data-i18n="restart">Naya patient</span></button>
   </main>
 
   <script src="/static/kiosk.js"></script>
