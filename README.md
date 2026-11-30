@@ -16,6 +16,87 @@ speech recognition runs locally on CPU.
 
 ---
 
+## Install and run (step by step)
+
+Works on **Windows, Mac (Intel or Apple Silicon) and Linux**. Tested on an Apple M1 Mac and an
+Intel laptop. You don't need Python, API keys or any account: Docker does everything.
+
+### 1. Install what you need (one time)
+
+| What | Where to get it | Notes |
+|---|---|---|
+| **Docker Desktop** | https://www.docker.com/products/docker-desktop/ | Install it, **open it**, and wait until it says *Docker Desktop is running*. On Windows, if it asks to enable **WSL 2**, say yes and restart. |
+| **Git** (optional) | https://git-scm.com/downloads | Only used to download the project. Without it, use *Download ZIP* in step 3. |
+| **Chrome or Edge** | https://www.google.com/chrome/ | Needed for the microphone and the Hindi voice. |
+
+You also need about **5 GB of free disk space** and an internet connection the first time.
+
+### 2. Open a terminal
+
+- **Windows:** press the Start button, type **PowerShell**, press Enter.
+- **Mac:** press **Cmd + Space**, type **Terminal**, press Enter.
+- **Linux:** open **Terminal**.
+
+### 3. Download the project
+
+```bash
+git clone https://github.com/Abhi-NSUT/wisprxscalar.git
+cd wisprxscalar
+```
+
+*No Git?* On the GitHub page click the green **Code** button → **Download ZIP**, unzip it, then in
+the terminal type `cd ` (with a space), drag the unzipped folder into the terminal window, and
+press Enter.
+
+### 4. Start the app
+
+```bash
+docker compose up --build
+```
+
+The **first time takes about 5–15 minutes** (it downloads about 3 GB). It is ready when the
+terminal shows a line ending in:
+
+```
+Uvicorn running on http://0.0.0.0:8000
+```
+
+Leave this terminal window open while you use the app.
+
+### 5. Open it in Chrome
+
+- **Patient kiosk:** http://localhost:8000 → tap **हिंदी** (or English / मराठी) → click **Allow**
+  when Chrome asks for the microphone → speak.
+- **Staff dashboard:** http://localhost:8000/dashboard (open it in a second tab to watch tokens
+  arrive live).
+
+The first time, a blue **"Speech model loading…"** badge shows for about a minute while the
+speech model downloads. The yellow **"LLM key not set — using offline mode"** badge is normal:
+everything works without keys.
+
+**No microphone?** Tap one of the **▶ Demo** buttons on the start screen: they play recorded
+patient voices through the real speech pipeline.
+
+### 6. Stop it, and start it again later
+
+- **Stop:** press **Ctrl + C** in the terminal, then run `docker compose down`.
+- **Start again later:** open a terminal, `cd` into the `wisprxscalar` folder, and run
+  `docker compose up`. After the first time it starts in a few seconds.
+
+### If something goes wrong
+
+| You see | Do this |
+|---|---|
+| `docker: command not found` or `Cannot connect to the Docker daemon` | Docker Desktop is not installed or not running. Open it, wait until it says *running*, try again. |
+| `port is already allocated` | Another program uses port 8000. Close it, or in `docker-compose.yml` change `"8000:8000"` to `"8080:8000"` and open http://localhost:8080 instead. |
+| The build stops with a download / timeout error | Your internet was slow. Run `docker compose up --build` again: it continues where it stopped. |
+| An error mentioning `env_file` or `required` | Your Docker is too old. Update Docker Desktop (needs Docker Compose 2.24 or newer; check with `docker compose version`). |
+| The microphone does nothing | Use Chrome or Edge, open exactly http://localhost:8000 (not an IP address), click the lock icon in the address bar → **Microphone: Allow**, then reload. |
+| The kiosk's voice speaks English or only numbers | Use the **🔊** menu at the top right, pick a Hindi voice such as **Google हिन्दी**, press **Test**. |
+| Windows: an error about WSL | Open Docker Desktop → Settings → General → turn on **Use the WSL 2 based engine**, restart the computer. |
+
+---
+
 ## What you see
 
 **Kiosk (`/`)**
@@ -48,26 +129,16 @@ dictation tool such as Wispr Flow.
 
 ---
 
-## Run it
+## More ways to try it
 
-```bash
-git clone <this repo> && cd <repo>
-docker compose up --build
-```
-
-Open **http://localhost:8000** (kiosk) and **http://localhost:8000/dashboard** (staff) in a
-second tab. Use Chrome or Edge on a laptop with a mic.
-
-- **No `.env` and no keys are needed.** Everything runs offline after the first start.
-- The first build downloads CPU-only PyTorch (image ≈ 3 GB). The first spoken answer downloads
-  the Whisper `small` model (~0.5 GB) into a named Docker volume, so restarts don't download again.
-  The kiosk starts loading the model when it opens and shows "Speech model loading…" until it's ready.
-- Needs Docker Compose ≥ 2.24 (for `env_file: required: false`).
-- **Try it without a mic:** open `http://localhost:8000/?debug=1` for a text box that sends what
-  the patient "said" through the same pipeline.
-- **Demo mode:** record the clips listed in [`samples/README.md`](samples/README.md) (the
-  recorder at `/?record=1` saves them with the right names) and a ▶ Demo button appears that plays
-  them through the real speech pipeline.
+- **Without a microphone, by typing:** open http://localhost:8000/?debug=1 for a text box that
+  sends what the patient "said" through the same pipeline.
+- **Demo mode:** the **▶ Demo** buttons play the recorded clips in [`samples/`](samples/README.md)
+  through the real speech pipeline. To record your own, open http://localhost:8000/?record=1.
+- **Behind the scenes:** the Docker image is about 3 GB (CPU-only PyTorch). The Whisper `small`
+  speech model (~0.5 GB) downloads on first use into a named Docker volume, so restarts don't
+  download it again. Needs Docker Compose 2.24+ for `env_file: required: false`, which lets the app
+  start without a `.env` file.
 
 ### Tests
 
