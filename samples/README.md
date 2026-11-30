@@ -33,14 +33,5 @@ distance from the mic. Real voices only: the clips are part of the demo of speec
 | hx_5_correct.webm | Nahi, umar baais hai |
 | hx_6_yes.webm | Haan, ab sahi hai |
 
-## marathi
-| file | say |
-|---|---|
-| mr_1_oneshot.webm | माझं नाव सुनीता पाटील आहे, मी चाळीस वर्षांची आहे, दोन दिवसांपासून ताप आहे |
-| mr_2_gender.webm | स्त्री |
-| mr_3_nophone.webm | नंबर नाही |
-| mr_4_village.webm | मी नाशिकहून आले |
-| mr_5_yes.webm | होय, बरोबर आहे |
-
 Tip: the kiosk at `http://localhost:8000/?record=1` has a recorder that saves each clip with the
 right file name.

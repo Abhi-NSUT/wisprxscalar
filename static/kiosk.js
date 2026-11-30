@@ -128,16 +128,24 @@
     return null;
   }
 
-  // What the voice should hear: a list of phrases with NO punctuation at all. macOS Indian
-  // voices (Lekha) read punctuation aloud in English ("question mark", "comma"), so prompts are
-  // split at every punctuation mark and each phrase is spoken as its own utterance; the gap
-  // between utterances is the pause. The screen keeps the original text.
+  // What the voice should hear: whole sentences with NO punctuation. macOS Indian voices (Lekha)
+  // read punctuation aloud in English ("question mark", "comma"), and Chrome on macOS clips very
+  // short utterances (one-word phrases vanished, leaving only the phone digits audible). So:
+  // split only at sentence ends, turn other punctuation into spaces, and merge fragments shorter
+  // than 3 words into a neighbour. The screen keeps the original text.
   function speechPhrases(text) {
-    return text
+    const sentences = text
       .replace(/['"‘’“”«»]/g, "")
-      .split(/[।॥.?？!！,，;:—–]+|\s-\s/)
+      .split(/[।॥.?？!！]+/)
       .map((p) => p.replace(/[^\p{L}\p{M}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim())
       .filter(Boolean);
+    const out = [];
+    for (const sentence of sentences) {
+      const last = out[out.length - 1];
+      if (last && (sentence.split(" ").length < 3 || last.split(" ").length < 3)) out[out.length - 1] = `${last} ${sentence}`;
+      else out.push(sentence);
+    }
+    return out;
   }
 
   async function speak(text) {

@@ -72,33 +72,6 @@
           "say": "Haan, ab sahi hai"
         }
       ]
-    },
-    {
-      "id": "marathi",
-      "title": "मराठी",
-      "language": "mr",
-      "clips": [
-        {
-          "file": "mr_1_oneshot.webm",
-          "say": "माझं नाव सुनीता पाटील आहे, मी चाळीस वर्षांची आहे, दोन दिवसांपासून ताप आहे"
-        },
-        {
-          "file": "mr_2_gender.webm",
-          "say": "स्त्री"
-        },
-        {
-          "file": "mr_3_nophone.webm",
-          "say": "नंबर नाही"
-        },
-        {
-          "file": "mr_4_village.webm",
-          "say": "मी नाशिकहून आले"
-        },
-        {
-          "file": "mr_5_yes.webm",
-          "say": "होय, बरोबर आहे"
-        }
-      ]
     }
   ]
 }
