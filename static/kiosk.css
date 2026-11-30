@@ -224,3 +224,15 @@ button, a { font: inherit; }
 @media (prefers-reduced-motion: reduce) {
   .mic-btn.listening, .emergency, #fields dd.filled { animation: none; }
 }
+
+/* demo + recorder */
+.demo { display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; justify-content: center; color: var(--muted); font-size: 0.9rem; }
+.demo button { min-height: 44px; padding: 0 1rem; border-radius: 12px; border: 2px solid #475569; background: var(--panel); color: var(--text); cursor: pointer; font-size: 0.95rem; }
+.recorder { width: min(900px, 100%); text-align: left; background: var(--panel); border-radius: 16px; padding: 1rem 1.2rem; }
+.recorder h2 { margin: 0 0 0.3rem; font-size: 1.2rem; }
+.recorder h3 { margin: 1rem 0 0.3rem; font-size: 1rem; color: var(--muted); }
+.rec-row { display: flex; gap: 0.8rem; align-items: center; padding: 0.35rem 0; border-bottom: 1px solid var(--panel-2); }
+.rec-row button { width: 48px; height: 48px; border-radius: 50%; border: none; font-size: 1.1rem; cursor: pointer; background: var(--danger); color: #fff; flex: none; }
+.rec-row button.on { background: var(--text); color: var(--danger); }
+.rec-row code { color: var(--muted); font-size: 0.8rem; display: block; }
+.rec-row .say { font-size: 1.15rem; }

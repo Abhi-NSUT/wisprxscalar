@@ -1,6 +1,7 @@
 """Parchi: voice-first OPD registration + triage. FastAPI entry point."""
 import asyncio
 import io
+import json
 import logging
 import threading
 
@@ -229,9 +230,25 @@ def token_page(visit_id: int) -> FileResponse:
     return FileResponse(config.STATIC_DIR / "token.html")
 
 
+@app.get("/api/samples")
+def samples() -> dict:
+    """Demo scenarios whose recorded clips are all present in samples/."""
+    manifest = config.SAMPLES_DIR / "manifest.json"
+    if not manifest.exists():
+        return {"scenarios": []}
+    data = json.loads(manifest.read_text(encoding="utf-8"))
+    ready = [
+        {**sc, "clips": [f"/samples/{c['file']}" for c in sc["clips"]]}
+        for sc in data.get("scenarios", [])
+        if sc.get("clips") and all((config.SAMPLES_DIR / c["file"]).is_file() for c in sc["clips"])
+    ]
+    return {"scenarios": ready}
+
+
 @app.get("/", include_in_schema=False)
 def kiosk() -> FileResponse:
     return FileResponse(config.STATIC_DIR / "index.html")
 
 
 app.mount("/static", StaticFiles(directory=config.STATIC_DIR), name="static")
+app.mount("/samples", StaticFiles(directory=config.SAMPLES_DIR), name="samples")

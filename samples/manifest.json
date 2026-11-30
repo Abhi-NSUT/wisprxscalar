@@ -1,0 +1,104 @@
+{
+  "scenarios": [
+    {
+      "id": "hindi_one_shot",
+      "title": "हिंदी — सब एक साथ",
+      "language": "hi",
+      "clips": [
+        {
+          "file": "hi_1_oneshot.webm",
+          "say": "मेरा नाम रमेश कुमार है, पैंतालीस साल, तीन दिन से बुखार है"
+        },
+        {
+          "file": "hi_2_gender.webm",
+          "say": "पुरुष"
+        },
+        {
+          "file": "hi_3_phone.webm",
+          "say": "नौ आठ सात छह पांच, चार तीन दो एक शून्य"
+        },
+        {
+          "file": "hi_4_village.webm",
+          "say": "रामपुर गांव से आया हूं"
+        },
+        {
+          "file": "hi_5_yes.webm",
+          "say": "हां, सही है"
+        }
+      ]
+    },
+    {
+      "id": "emergency",
+      "title": "Emergency — सीने में दर्द",
+      "language": "hi",
+      "clips": [
+        {
+          "file": "em_1_name.webm",
+          "say": "मेरा नाम सुरेश है"
+        },
+        {
+          "file": "em_2_chest.webm",
+          "say": "सीने में बहुत दर्द हो रहा है, सांस नहीं आ रही"
+        }
+      ]
+    },
+    {
+      "id": "hinglish_correction",
+      "title": "Hinglish — correction",
+      "language": "hi",
+      "clips": [
+        {
+          "file": "hx_1_oneshot.webm",
+          "say": "Mera naam Sunita hai, umar thirty two, do din se daant mein dard hai"
+        },
+        {
+          "file": "hx_2_gender.webm",
+          "say": "Female"
+        },
+        {
+          "file": "hx_3_nophone.webm",
+          "say": "Phone nahi hai"
+        },
+        {
+          "file": "hx_4_village.webm",
+          "say": "Sitapur"
+        },
+        {
+          "file": "hx_5_correct.webm",
+          "say": "Nahi, umar baais hai"
+        },
+        {
+          "file": "hx_6_yes.webm",
+          "say": "Haan, ab sahi hai"
+        }
+      ]
+    },
+    {
+      "id": "marathi",
+      "title": "मराठी",
+      "language": "mr",
+      "clips": [
+        {
+          "file": "mr_1_oneshot.webm",
+          "say": "माझं नाव सुनीता पाटील आहे, मी चाळीस वर्षांची आहे, दोन दिवसांपासून ताप आहे"
+        },
+        {
+          "file": "mr_2_gender.webm",
+          "say": "स्त्री"
+        },
+        {
+          "file": "mr_3_nophone.webm",
+          "say": "नंबर नाही"
+        },
+        {
+          "file": "mr_4_village.webm",
+          "say": "मी नाशिकहून आले"
+        },
+        {
+          "file": "mr_5_yes.webm",
+          "say": "होय, बरोबर आहे"
+        }
+      ]
+    }
+  ]
+}

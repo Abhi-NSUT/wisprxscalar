@@ -45,6 +45,7 @@
   const st = {
     session: null, lang: "hi", stream: null, ctx: null, analyser: null, recorder: null,
     listening: false, busy: false, speaking: false, prompt: "", misses: 0, timers: [], resp: null,
+    demo: null,  // queue of recorded clip URLs while a demo scenario plays
   };
   const L = () => UI[st.lang] || UI.hi;
 
@@ -269,8 +270,10 @@
     st.lang = lang || "hi";
     applyI18n();
     $("start-status").textContent = "";
-    const micOk = await ensureMic();  // ask permission while we still have the user's tap
-    if (!micOk) $("start-status").textContent = UI.hi.mic_denied + " · " + UI.en.mic_denied;
+    if (!st.demo) {
+      const micOk = await ensureMic();  // ask permission while we still have the user's tap
+      if (!micOk) $("start-status").textContent = UI.hi.mic_denied + " · " + UI.en.mic_denied;
+    }
     const fd = new FormData();
     fd.append("language", lang || "");
     const data = await (await fetch("/api/session", { method: "POST", body: fd })).json();
@@ -328,8 +331,76 @@
     $("prompt").textContent = data.prompt;
     setStatus("");
     await speak(data.prompt);
-    if (!$("screen-convo").hidden) listen();
+    if ($("screen-convo").hidden) return;
+    if (st.demo && st.demo.length) return playClip(st.demo.shift());
+    st.demo = null;
+    listen();
   }
+
+  // Demo mode: a recorded clip replaces the mic, then goes through the same /api/turn pipeline.
+  async function playClip(url) {
+    micClass("listening");
+    setStatus("▶ " + url.split("/").pop());
+    const blob = await (await fetch(url)).blob();
+    const audio = new Audio(URL.createObjectURL(blob));
+    await new Promise((resolve) => { audio.onended = resolve; audio.onerror = resolve; audio.play().catch(resolve); });
+    sendTurn(blob);
+  }
+
+  async function loadSamples() {
+    try {
+      const { scenarios } = await (await fetch("/api/samples")).json();
+      if (!scenarios.length) return;
+      $("demo-box").hidden = false;
+      for (const sc of scenarios) {
+        const b = document.createElement("button");
+        b.textContent = sc.title;
+        b.addEventListener("click", () => { st.demo = [...sc.clips]; startSession(sc.language); });
+        $("demo-list").append(b);
+      }
+    } catch { /* demo is optional */ }
+  }
+
+  // ?record=1: record the demo clips listed in samples/manifest.json, saved with the right names.
+  async function setupRecorder() {
+    const manifest = await (await fetch("/samples/manifest.json")).json();
+    $("recorder").hidden = false;
+    for (const sc of manifest.scenarios) {
+      const h = document.createElement("h3");
+      h.textContent = sc.title;
+      $("rec-list").append(h);
+      for (const clip of sc.clips) {
+        const row = document.createElement("div");
+        row.className = "rec-row";
+        row.innerHTML = `<button aria-label="record">●</button><div><span class="say"></span><code></code></div>`;
+        row.querySelector(".say").textContent = clip.say;
+        row.querySelector("code").textContent = clip.file;
+        const btn = row.querySelector("button");
+        let rec = null;
+        btn.addEventListener("click", async () => {
+          if (rec) { rec.stop(); return; }
+          if (!(await ensureMic())) return alertless(L().mic_denied);
+          const chunks = [];
+          rec = new MediaRecorder(st.stream, pickMime() ? { mimeType: pickMime() } : undefined);
+          rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+          rec.onstop = () => {
+            const a = document.createElement("a");
+            a.href = URL.createObjectURL(new Blob(chunks, { type: rec.mimeType }));
+            a.download = clip.file;
+            a.click();
+            rec = null;
+            btn.textContent = "✓";
+            btn.classList.remove("on");
+          };
+          rec.start();
+          btn.textContent = "■";
+          btn.classList.add("on");
+        });
+        $("rec-list").append(row);
+      }
+    }
+  }
+  function alertless(msg) { $("start-status").textContent = msg; }
 
   async function showDone(data) {
     const v = data.visit;
@@ -374,7 +445,7 @@
     clearTimers();
     if (st.listening && st.stopListening) st.stopListening(false);
     if (window.speechSynthesis) speechSynthesis.cancel();
-    Object.assign(st, { session: null, resp: null, prompt: "", misses: 0, busy: false, listening: false });
+    Object.assign(st, { session: null, resp: null, prompt: "", misses: 0, busy: false, listening: false, demo: null });
     st.lang = "hi";
     applyI18n();
     $("countdown").textContent = "";
@@ -418,6 +489,8 @@
     });
   }
 
+  if (new URLSearchParams(location.search).has("record")) setupRecorder();
+  loadSamples();
   if (window.speechSynthesis) speechSynthesis.onvoiceschanged = () => speechSynthesis.getVoices();
   fetch("/api/warmup", { method: "POST" }).catch(() => {});
   pollHealth();
