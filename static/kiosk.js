@@ -57,7 +57,40 @@
   function micClass(cls) {
     $("mic").className = "mic-btn" + (cls ? " " + cls : "");
   }
+  // 🔊 picker: lists voices for the current language so staff can choose one that really speaks
+  // Hindi on this machine; the choice is remembered per language.
+  const TEST_PHRASE = { hi: "नमस्ते आपका नाम क्या है", en: "Namaste what is your name", mr: "नमस्कार तुमचं नाव काय आहे" };
+  async function fillVoicePicker() {
+    await voicesReady;
+    const sel = $("voice-select");
+    const lang = st.lang || "hi";
+    const codes = (VOICE_LANG[lang] || VOICE_LANG.hi).map((c) => c.toLowerCase().split("-")[0]);
+    const voices = speechSynthesis.getVoices().filter((v) => codes.includes(v.lang.replace("_", "-").toLowerCase().split("-")[0]));
+    const current = pickVoice(lang);
+    sel.innerHTML = "";
+    for (const v of voices) {
+      const o = document.createElement("option");
+      o.value = v.name;
+      o.textContent = `${v.name} (${v.lang})`;
+      if (current && v.name === current.name) o.selected = true;
+      sel.append(o);
+    }
+    if (!voices.length) sel.innerHTML = "<option>no voice for this language</option>";
+  }
+  function setupVoicePicker() {
+    if (!window.speechSynthesis) { $("voice-select").closest("label").hidden = true; return; }
+    $("voice-select").addEventListener("change", (e) => {
+      const lang = st.lang || "hi";
+      localStorage.setItem(`parchi.voice.${lang}`, e.target.value);
+      delete voiceCache[lang];
+      speak(TEST_PHRASE[lang]);
+    });
+    $("voice-test").addEventListener("click", () => speak(TEST_PHRASE[st.lang || "hi"]));
+    fillVoicePicker();
+  }
+
   function applyI18n() {
+    if (window.speechSynthesis) fillVoicePicker();
     document.documentElement.lang = st.lang;
     document.querySelectorAll("[data-i18n]").forEach((el) => {
       const v = L()[el.dataset.i18n];
@@ -103,13 +136,18 @@
   });
   // Voices known to read these languages well, best first.
   const PREFERRED = {
-    hi: ["Lekha", "Google हिन्दी"], en: ["Rishi", "Veena", "Google UK English Female"], mr: ["Google मराठी"],
+    // Google voices first: in Chrome on macOS, Lekha is listed but can silently fall back to the
+    // default (often English) voice, which reads only the digits of Hindi text.
+    hi: ["Google हिन्दी", "Lekha"], en: ["Google UK English Female", "Rishi", "Veena"], mr: ["Google मराठी"],
   };
   const voiceCache = {};
 
   function pickVoice(lang) {
     if (voiceCache[lang]) return voiceCache[lang];
     const voices = window.speechSynthesis ? speechSynthesis.getVoices() : [];
+    const saved = localStorage.getItem(`parchi.voice.${lang}`);  // chosen in the 🔊 picker
+    const savedVoice = saved && voices.find((x) => x.name === saved);
+    if (savedVoice) return (voiceCache[lang] = savedVoice);
     const norm = (x) => x.lang.replace("_", "-").toLowerCase();
     for (const want of VOICE_LANG[lang] || VOICE_LANG.hi) {
       const w = want.toLowerCase();
@@ -117,8 +155,12 @@
       if (!matches.length) continue;
       const prefs = [...(PREFERRED[lang] || []), ...PREFERRED.hi];
       const rank = (x) => {
-        const p = prefs.findIndex((n) => x.name.startsWith(n));
-        return (p === -1 ? 50 : p) + (x.name.startsWith("Chrome OS") ? 100 : 0) + (x.localService ? 0 : 5);
+        // exact built-in names first; voices added by extensions ("Chrome OS …", "… (Natural)")
+        // are listed by Chrome but often can't speak from a web page, so they go last
+        const exact = prefs.indexOf(x.name);
+        const prefix = prefs.findIndex((n) => x.name.startsWith(n));
+        const base = exact !== -1 ? exact : prefix !== -1 ? 20 + prefix : 50;
+        return base + (/^Chrome OS|\(Natural\)/.test(x.name) ? 100 : 0);
       };
       matches.sort((a, b) => rank(a) - rank(b));
       voiceCache[lang] = matches[0];
@@ -538,6 +580,7 @@
 
   if (new URLSearchParams(location.search).has("record")) setupRecorder();
   loadSamples();
+  setupVoicePicker();
   fetch("/api/warmup", { method: "POST" }).catch(() => {});
   pollHealth();
 })();

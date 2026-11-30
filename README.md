@@ -177,7 +177,11 @@ department list, known red-flag ids) before use. The rules still run on every tu
   clear it with one click.
 - **Mic needs a secure context:** it works on `localhost`. Using a phone over the LAN needs HTTPS (e.g.
   a tunnel).
-- **Browser voices vary:** Chrome on Windows and macOS has Hindi; Marathi voices are rare (then a Hindi voice reads the Marathi text).
+- **Browser voices vary:** the kiosk prefers Chrome's built-in *Google हिन्दी* voice. Some voices
+  are listed but can't speak from a web page (on macOS, Chrome may silently use the default English
+  voice, which reads only the digits of Hindi text). The **🔊 picker** in the top bar lets staff
+  choose and test a voice that works on that machine, and remembers it. Marathi voices are rare,
+  so a Hindi voice reads the Marathi text.
 - **One process:** the live dashboard uses an in-process event bus, so run one uvicorn worker (the default).
 - **Not built (roadmap only):** ABHA / ABDM Scan & Share lookup, IVR / missed-call version for
   feature phones, WhatsApp token updates, "when is my turn?" voice queries, more languages, on-device
