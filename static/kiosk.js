@@ -91,18 +91,45 @@
   }
 
   // ---------- speech out ----------
+  // Chrome loads its voice list asynchronously (slowly when many voices are installed). Speaking
+  // before it is ready makes Chrome use the default voice, e.g. an English one that cannot read
+  // Devanagari and only says the "?". So every speak() waits for the list first.
+  const voicesReady = new Promise((resolve) => {
+    if (!window.speechSynthesis) return resolve();
+    const check = () => speechSynthesis.getVoices().length > 0 && resolve();
+    check();
+    speechSynthesis.addEventListener("voiceschanged", check);
+    setTimeout(resolve, 3000);
+  });
+  // Voices known to read these languages well, best first.
+  const PREFERRED = {
+    hi: ["Lekha", "Google हिन्दी"], en: ["Rishi", "Veena", "Google UK English Female"], mr: ["Google मराठी"],
+  };
+  const voiceCache = {};
+
   function pickVoice(lang) {
+    if (voiceCache[lang]) return voiceCache[lang];
     const voices = window.speechSynthesis ? speechSynthesis.getVoices() : [];
+    const norm = (x) => x.lang.replace("_", "-").toLowerCase();
     for (const want of VOICE_LANG[lang] || VOICE_LANG.hi) {
       const w = want.toLowerCase();
-      const v = voices.find((x) => x.lang.replace("_", "-").toLowerCase() === w)
-        || voices.find((x) => x.lang.replace("_", "-").toLowerCase().startsWith(w));
-      if (v) return v;
+      const matches = voices.filter((x) => norm(x) === w || norm(x).startsWith(w + "-") || norm(x) === w.split("-")[0]);
+      if (!matches.length) continue;
+      const prefs = [...(PREFERRED[lang] || []), ...PREFERRED.hi];
+      const rank = (x) => {
+        const p = prefs.findIndex((n) => x.name.startsWith(n));
+        return (p === -1 ? 50 : p) + (x.name.startsWith("Chrome OS") ? 100 : 0) + (x.localService ? 0 : 5);
+      };
+      matches.sort((a, b) => rank(a) - rank(b));
+      voiceCache[lang] = matches[0];
+      console.info("[Parchi] voice for", lang, "=", matches[0].name, matches[0].lang);
+      return matches[0];
     }
     return null;
   }
 
-  function speak(text) {
+  async function speak(text) {
+    await voicesReady;
     return new Promise((resolve) => {
       if (!text || !window.speechSynthesis) return resolve();
       speechSynthesis.cancel();
@@ -492,7 +519,6 @@
 
   if (new URLSearchParams(location.search).has("record")) setupRecorder();
   loadSamples();
-  if (window.speechSynthesis) speechSynthesis.onvoiceschanged = () => speechSynthesis.getVoices();
   fetch("/api/warmup", { method: "POST" }).catch(() => {});
   pollHealth();
 })();
