@@ -128,18 +128,16 @@
     return null;
   }
 
-  // What the voice should hear. Indian voices (macOS Lekha) read "?" after Devanagari aloud as
-  // "question mark" and quotes as "quote", so punctuation becomes plain pauses. The screen keeps
-  // the original text.
-  function forSpeech(text) {
+  // What the voice should hear: a list of phrases with NO punctuation at all. macOS Indian
+  // voices (Lekha) read punctuation aloud in English ("question mark", "comma"), so prompts are
+  // split at every punctuation mark and each phrase is spoken as its own utterance; the gap
+  // between utterances is the pause. The screen keeps the original text.
+  function speechPhrases(text) {
     return text
-      .replace(/[?？]/g, st.lang === "en" ? "?" : "")
-      .replace(/[!！]/g, st.lang === "en" ? "!" : "")
       .replace(/['"‘’“”«»]/g, "")
-      .replace(/\s*[—–-]\s*/g, ", ")
-      .replace(/[:;]/g, ",")
-      .replace(/\s+/g, " ")
-      .trim();
+      .split(/[।॥.?？!！,，;:—–]+|\s-\s/)
+      .map((p) => p.replace(/[^\p{L}\p{M}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim())
+      .filter(Boolean);
   }
 
   async function speak(text) {
@@ -150,8 +148,7 @@
       st.speaking = true;
       micClass("speaking");
       const voice = pickVoice(st.lang);
-      // Chrome cuts long utterances; speak sentence by sentence.
-      const parts = text.split(/(?<=[।.?!])\s+/).filter(Boolean);
+      const parts = speechPhrases(text);
       let i = 0;
       const done = () => {
         clearTimeout(guard);
@@ -163,7 +160,7 @@
       const guard = setTimeout(done, Math.max(4000, text.length * 110));
       const next = () => {
         if (i >= parts.length) return done();
-        const u = new SpeechSynthesisUtterance(forSpeech(parts[i++]));
+        const u = new SpeechSynthesisUtterance(parts[i++]);
         if (voice) { u.voice = voice; u.lang = voice.lang; } else { u.lang = (VOICE_LANG[st.lang] || ["hi-IN"])[0]; }
         u.rate = 0.92;
         u.onend = next;
