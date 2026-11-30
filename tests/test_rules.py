@@ -102,3 +102,17 @@ def test_gender_not_guessed_from_other_answers():
 @pytest.mark.parametrize("text", ["mera beta behosh ho gaya", "meri patni ko bukhaar hai", "माझा मुलगा आजारी आहे"])
 def test_relations_are_not_names(text):
     assert "name" not in extract(text, "name").slots
+
+
+@pytest.mark.parametrize("text,expected,slots", [
+    ("माझं नाव सुनीता पाटील आहे, मी पंचेचाळीस वर्षांची आहे", None, {"name": "सुनीता पाटील", "age": 45}),
+    ("मी नाशिकहून आलो", None, {"location": "नाशिक"}),
+    ("शिरपूर गावातून आलो", "location", {"location": "शिरपूर"}),
+    ("चार दिवसांपासून पोटात दुखतंय", None, {"duration_days": 4, "complaint": "पोटात दुखतंय"}),
+    ("एका आठवड्यापासून खोकला आहे", None, {"duration_days": 7, "complaint": "खोकला"}),
+    ("दोन वर्षांपासून गुडघा दुखतो", None, {"duration_days": 730, "complaint": "गुडघा दुखतो"}),
+    ("नऊ आठ सात सहा पाच चार तीन दोन एक शून्य", "phone", {"phone": "9876543210"}),
+    ("बासष्ट", "age", {"age": 62}),
+])
+def test_marathi(text, expected, slots):
+    assert extract(text, expected).slots == slots

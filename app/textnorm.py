@@ -101,11 +101,18 @@ _HI_DEVA = """
 चौरानबे|चौरानवे पचानबे|पचानवे छियानबे|छियानवे सत्तानबे|सत्तानवे अट्ठानबे|अट्ठानवे निन्यानबे|निन्यानवे सौ
 """
 
-# Marathi: 1-20 plus tens (higher compounds are rare in speech; Whisper usually emits digits).
+# Marathi 1-100 (Hindi spellings win where both languages share a word, e.g. तीस = 30).
 _MR = """
-1 एक 2 दोन|don 3 तीन 4 चार 5 पाच|paach 6 सहा|saha 7 सात 8 आठ 9 नऊ|nau 10 दहा|daha
-11 अकरा|akra 12 बारा 13 तेरा 14 चौदा 15 पंधरा 16 सोळा|सोळा 17 सतरा 18 अठरा 19 एकोणीस 20 वीस|vees
-30 तीस 40 चाळीस|chalis 50 पन्नास|pannas 60 साठ 70 सत्तर 80 ऐंशी|ainshi 90 नव्वद|navvad 100 शंभर|shambhar
+एक दोन|don तीन चार पाच|paach सहा|saha सात आठ नऊ|nau दहा|daha
+अकरा|akra बारा तेरा चौदा पंधरा सोळा सतरा अठरा एकोणीस वीस|vees
+एकवीस बावीस तेवीस चोवीस|चौवीस पंचवीस सव्वीस सत्तावीस अठ्ठावीस|अठ्ठावीस एकोणतीस तीस
+एकतीस बत्तीस तेहेतीस|तेहतीस चौतीस|चौतीस पस्तीस छत्तीस सदतीस अडतीस एकोणचाळीस चाळीस|chalis
+एक्केचाळीस बेचाळीस त्रेचाळीस चव्वेचाळीस|चौवेचाळीस पंचेचाळीस सेहेचाळीस|शेहेचाळीस सत्तेचाळीस अठ्ठेचाळीस एकोणपन्नास पन्नास|pannas
+एक्कावन्न बावन्न त्रेपन्न चोपन्न पंचावन्न छप्पन्न सत्तावन्न अठ्ठावन्न एकोणसाठ साठ
+एकसष्ट बासष्ट त्रेसष्ट चौसष्ट पासष्ट सहासष्ट सदुसष्ट अडुसष्ट एकोणसत्तर सत्तर
+एक्काहत्तर बाहत्तर त्र्याहत्तर चौऱ्याहत्तर पंच्याहत्तर शहात्तर सत्याहत्तर अठ्ठ्याहत्तर एकोणऐंशी ऐंशी|ainshi
+एक्क्याऐंशी ब्याऐंशी त्र्याऐंशी चौऱ्याऐंशी पंच्याऐंशी शहाऐंशी सत्त्याऐंशी अठ्ठ्याऐंशी एकोणनव्वद नव्वद|navvad
+एक्क्याण्णव ब्याण्णव त्र्याण्णव चौऱ्याण्णव पंच्याण्णव शहाण्णव सत्त्याण्णव अठ्ठ्याण्णव नव्व्याण्णव शंभर|shambhar
 """
 
 _EN_UNITS = {
@@ -129,10 +136,9 @@ def _load_tables() -> None:
     for value, forms in enumerate(_HI_DEVA.split(), start=1):
         for form in forms.split("|"):
             NUMBER_WORDS[normalize(form)] = value
-    parts = _MR.split()
-    for value, forms in zip(parts[0::2], parts[1::2]):
+    for value, forms in enumerate(_MR.split(), start=1):
         for form in forms.split("|"):
-            NUMBER_WORDS.setdefault(normalize(form), int(value))
+            NUMBER_WORDS.setdefault(normalize(form), value)
     NUMBER_WORDS.update(_EN_UNITS)
     for form in ("shunya", "shoonya", "शून्य", "जीरो", "ज़ीरो"):
         NUMBER_WORDS[normalize(form)] = 0
@@ -149,7 +155,8 @@ UNITS = {
     "saal", "sal", "years", "year", "yrs", "yr", "baras", "varsh", "साल", "वर्ष", "बरस", "वर्षे", "वर्षांचा",
     "din", "dino", "days", "day", "दिन", "दिनों", "दिवस", "divas", "hafte", "hafta", "week", "weeks",
     "हफ्ते", "हफ्ता", "हफ्तों", "आठवडे", "आठवडा", "mahine", "mahina", "month", "months", "महीने", "महीना",
-    "महिने", "महिना", "ghante", "hours", "घंटे", "तास",
+    "महिने", "महिना", "ghante", "hours", "घंटे", "तास", "दिवसांपासून", "वर्षांपासून", "आठवड्यांपासून",
+    "महिन्यांपासून", "वर्षांचा", "वर्षांची", "वर्षाचा", "वर्षाची",
 }
 REPEAT = {"double": 2, "डबल": 2, "triple": 3, "ट्रिपल": 3}
 
@@ -161,7 +168,7 @@ def _fuzzy_number(tok: str) -> int | None:
     """
     if len(tok) < 4 or not re.search(r"[\u0900-\u097F]", tok):
         return None
-    match = difflib.get_close_matches(tok, _DEVA_KEYS, n=1, cutoff=0.82)
+    match = difflib.get_close_matches(tok, _DEVA_KEYS, n=1, cutoff=0.78)
     return NUMBER_WORDS[match[0]] if match else None
 
 

@@ -128,7 +128,7 @@ SINCE = r"(?:se|से|pasun|पासून|since|from|हून)"
 def extract_age(num: str, expected: str | None) -> int | None:
     m = re.search(AGE_CUES + r"\s+(?:\S+\s+){0,2}?(\d{1,3})(?!\d)", num)
     if not m:
-        m = re.search(r"(?<!\S)(\d{1,3})\s+" + YEAR_UNITS + r"(?!\s+" + SINCE + r"(?!\S))", num)
+        m = re.search(r"(?<!\S)(\d{1,3})\s+" + YEAR_UNITS + r"(?!\S)(?!\s+" + SINCE + r"(?!\S))", num)
     if not m and expected == "age":
         nums = [int(x) for x in re.findall(r"(?<!\S)(\d{1,3})(?!\S)", num)]
         m_val = next((n for n in nums if 0 < n <= 120), None)
@@ -142,7 +142,8 @@ def extract_age(num: str, expected: str | None) -> int | None:
 DURATION_PATTERNS = [
     (r"(\d{1,3})\s+(?:din|dino|dinon|days?|दिन|दिनों|दिवस\S*|divas)", 1),
     (r"(\d{1,2})\s+(?:hafte|hafton|hafta|weeks?|हफ्ते|हफ्ता|हफ्तों|आठवड\S*)", 7),
-    (r"(\d{1,2})\s+(?:mahine|mahina|mahino|months?|महीने|महीना|महीनों|महिने|महिना)", 30),
+    (r"(\d{1,2})\s+(?:mahine|mahina|mahino|months?|महीने|महीना|महीनों|महिन\S*)", 30),
+    (r"(\d{1,2})\s+वर्ष\S*पासून", 365),
     (r"(\d{1,2})\s+" + YEAR_UNITS + r"\s+" + SINCE + r"(?!\S)", 365),
     (r"(\d{1,2})\s+(?:ghante|ghanta|hours?|घंटे|घंटा|तास)", 0),
 ]
@@ -151,8 +152,8 @@ RELATIVE_DAYS = [
       "kaal pasun", "कालपासून"], 1),
     (["parso se", "परसों से", "parson se", "परवा पासून", "day before yesterday"], 2),
     (["aaj se", "aaj subah", "आज सुबह", "आज से", "since morning", "today", "आज सकाळ*", "aaj hi"], 0),
-    (["hafte bhar", "हफ्ते भर", "ek hafte", "a week", "one week"], 7),
-    (["mahine bhar", "महीने भर", "a month", "one month"], 30),
+    (["hafte bhar", "हफ्ते भर", "ek hafte", "a week", "one week", "एका आठवड्या*", "आठवडाभर*"], 7),
+    (["mahine bhar", "महीने भर", "a month", "one month", "एका महिन्या*", "महिनाभर*"], 30),
 ]
 
 
@@ -249,7 +250,8 @@ PLACE_WORDS = {"gaon", "gaav", "gav", "village", "गांव", "गाव", "�
 LOC_FILLER = NAME_STOP | PLACE_WORDS | {"aaya", "aayi", "aaye", "aai", "aya", "ayi", "आया", "आई", "आए",
                                         "आयी", "rehta", "rehti", "rahta", "rahti", "रहता", "रहती", "live",
                                         "in", "mein", "में", "hoon", "come", "came", "राहतो", "राहते",
-                                        "आलो", "आले", "आहोत", "वरून", "varun", "ka", "ki", "का", "की"}
+                                        "आलो", "आले", "आली", "आहोत", "वरून", "varun", "ka", "ki", "का", "की",
+                                        "मी", "आहे", "गावातून", "गावाहून", "गावचा", "गावची", "गावात"}
 LOCATION_PATTERNS = [
     r"(\S+(?:\s\S+)?)\s+(?:se|से)\s+(?:aaya|aayi|aaye|aai|aya|ayi|आया|आई|आए|आयी|aaye\s+hain)",
     r"(?:gaon|gaav|village|गांव|गाव|शहर|shahar|city)\s+(?:ka\s+naam\s+|का\s+नाम\s+)?(\S+)",
@@ -257,6 +259,8 @@ LOCATION_PATTERNS = [
     r"(?:from|i\s+live\s+in|live\s+in)\s+(\S+(?:\s\S+)?)",
     r"(\S+)\s+(?:mein|में)\s+(?:rehta|rehti|rahta|rahti|रहता|रहती)",
     r"(\S+)\s*(?:वरून|varun|हून)(?!\S)",
+    r"(?<!\S)(\S{2,}?)(?:हून|वरून|मधून|गावातून|गावाहून)(?!\S)",  # Marathi suffix: "नाशिकहून"
+    r"(\S+)\s+(?:गावातून|गावाहून|गावचा|गावची|गावात)(?!\S)",
     r"(\S+)\s+(?:mein|में|मध्ये|madhe)\s+(?:rehte|रहते|राहतो|राहते)",
 ]
 
@@ -284,7 +288,8 @@ def extract_location(norm: str, expected: str | None) -> str | None:
 
 # --- complaint -------------------------------------------------------------------------
 COMPLAINT_FILLER = {"mujhe", "मुझे", "meri", "मेरी", "takleef", "तकलीफ", "hai", "है", "problem", "मला",
-                    "ji", "जी", "doctor", "sahab", "साहब", "aahe", "आहे"}
+                    "ji", "जी", "doctor", "sahab", "साहब", "aahe", "आहे", "त्रास", "होतोय", "होत", "माझ्या",
+                    "माझे", "माझा", "माझी"}
 
 
 FILLER = {"hmm", "hm", "hmmm", "umm", "um", "uh", "uhh", "aa", "ah", "achha", "acha", "ok", "okay", "हम्म",
