@@ -61,8 +61,14 @@ NAME_STOP = {
     "se", "से", "ko", "को", "aahe", "आहे", "ahe", "i", "am", "from", "and", "my", "is", "ji", "जी",
     "naam", "नाम", "name", "नाव", "mujhe", "मुझे", "hoon", "hu", "हूं", "हूँ", "main", "मैं", "मी",
     "sir", "madam", "the", "a", "ka", "ki", "का", "की", "it", "s", "its", "maza", "majha", "माझं", "माझे",
+    "माझा", "माझी", "mazi", "majhi", "मला", "mala", "आजारी", "बीमार",
 }
-NOT_NAMES = NO_WORDS | YES_WORDS | {"hmm", "hm", "hmmm", "umm", "um", "uh", "uhh", "aa", "ah", "हम्म",
+RELATIONS = {"beta", "beti", "bachcha", "bachchi", "baccha", "bacche", "bachche", "patni", "pati", "biwi",
+             "maa", "mummy", "papa", "pitaji", "mataji", "bhai", "behen", "bahan", "dada", "dadi", "nana",
+             "nani", "chacha", "chachi", "sasur", "saas", "बेटा", "बेटी", "बच्चा", "बच्ची", "पत्नी", "पति", "मां",
+             "पापा", "भाई", "बहन", "दादा", "दादी", "नाना", "नानी", "son", "daughter", "wife", "husband",
+             "mother", "father", "brother", "sister", "मुलगा", "मुलगी", "बायको", "नवरा", "आई", "बाबा"}
+NOT_NAMES = NO_WORDS | YES_WORDS | RELATIONS | {"hmm", "hm", "hmmm", "umm", "um", "uh", "uhh", "aa", "ah", "हम्म",
                                     "achha", "acha", "accha", "अच्छा", "hello", "हेलो", "bimar", "बीमार", "suffering", "having", "feeling", "sick", "ill",
                                     "not", "very", "male", "female", "patient", "doctor", "fine"}
 

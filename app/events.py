@@ -31,9 +31,13 @@ def _put(event: str) -> None:
             _subscribers.discard(q)  # a stuck client; it will reconnect and get a snapshot
 
 
+def format_event(kind: str, data: dict) -> str:
+    return f"event: {kind}\ndata: {json.dumps(data, ensure_ascii=False, default=str)}\n\n"
+
+
 def publish(kind: str, data: dict) -> None:
     """Safe to call from worker threads (STT/turn handling runs in the threadpool)."""
-    event = f"event: {kind}\ndata: {json.dumps(data, ensure_ascii=False, default=str)}\n\n"
+    event = format_event(kind, data)
     if _loop is None:
         return
     try:

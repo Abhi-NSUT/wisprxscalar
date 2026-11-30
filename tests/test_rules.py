@@ -97,3 +97,8 @@ def test_gender_not_guessed_from_filler(text):
 
 def test_gender_not_guessed_from_other_answers():
     assert "gender" not in extract("रंपुर से आयाहु", "gender").slots
+
+
+@pytest.mark.parametrize("text", ["mera beta behosh ho gaya", "meri patni ko bukhaar hai", "माझा मुलगा आजारी आहे"])
+def test_relations_are_not_names(text):
+    assert "name" not in extract(text, "name").slots

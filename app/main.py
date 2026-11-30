@@ -5,12 +5,12 @@ import logging
 import threading
 
 import qrcode
-from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi import Body, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from app import config, db, dialogue, events, prompts, stt
+from app import config, db, dialogue, events, prompts, stt, triage
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
 log = logging.getLogger("parchi")
@@ -110,6 +110,92 @@ async def turn(
 @app.get("/api/visits")
 def visits() -> list[dict]:
     return db.list_visits()
+
+
+def _clean_edit(changes: dict) -> dict:
+    """Validate a staff correction from the dashboard."""
+    out: dict = {}
+    for key, value in changes.items():
+        if isinstance(value, str):
+            value = value.strip()
+        if key in ("name", "location", "complaint", "abha_number"):
+            out[key] = value or None
+        elif key in ("age", "duration_days"):
+            if value in ("", None):
+                out[key] = None
+            else:
+                try:
+                    num = int(value)
+                except (TypeError, ValueError):
+                    raise HTTPException(422, f"{key} must be a number")
+                if not 0 <= num <= (120 if key == "age" else 3650):
+                    raise HTTPException(422, f"{key} out of range")
+                out[key] = num
+        elif key == "gender":
+            if value not in ("M", "F", "O", "", None):
+                raise HTTPException(422, "gender must be M, F or O")
+            out[key] = value or None
+        elif key == "phone":
+            digits = "".join(ch for ch in str(value or "") if ch.isdigit())
+            if digits and len(digits) != 10:
+                raise HTTPException(422, "phone must have 10 digits")
+            out[key] = digits or None
+        elif key == "department":
+            if value not in triage.DEPARTMENTS + [triage.EMERGENCY]:
+                raise HTTPException(422, "unknown department")
+            out[key] = value
+        elif key == "status":
+            if value not in ("waiting", "called", "done"):
+                raise HTTPException(422, "status must be waiting, called or done")
+            out[key] = value
+        elif key == "is_emergency":
+            out[key] = bool(value)
+        else:
+            raise HTTPException(422, f"{key} cannot be edited")
+    return out
+
+
+@app.patch("/api/visits/{visit_id}")
+def edit_visit(visit_id: int, changes: dict = Body(...)) -> dict:
+    """Staff correction / status change; pushed live to every dashboard."""
+    clean = _clean_edit(changes)
+    if clean.get("is_emergency") is False and "department" not in clean:
+        current = db.get_visit(visit_id)
+        if current and current["department"] == triage.EMERGENCY:
+            clean["department"] = triage.department(current.get("complaint") or "", current.get("age"))
+    visit = db.update_visit(visit_id, clean)
+    if not visit:
+        raise HTTPException(404, "Unknown visit")
+    events.publish("visit", visit)
+    return visit
+
+
+@app.get("/api/events")
+async def event_stream(request: Request) -> StreamingResponse:
+    """Server-Sent Events: a snapshot of today's queue, then every new/changed visit."""
+    queue = events.subscribe()
+
+    async def gen():
+        try:
+            snapshot = await run_in_threadpool(db.list_visits)
+            yield events.format_event("snapshot", {"visits": snapshot})
+            while True:
+                if await request.is_disconnected():
+                    break
+                try:
+                    yield await asyncio.wait_for(queue.get(), timeout=15)
+                except asyncio.TimeoutError:
+                    yield ": keep-alive\n\n"
+        finally:
+            events.unsubscribe(queue)
+
+    return StreamingResponse(gen(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+@app.get("/dashboard", include_in_schema=False)
+def dashboard() -> FileResponse:
+    return FileResponse(config.STATIC_DIR / "dashboard.html")
 
 
 @app.get("/api/visits/{visit_id}")
